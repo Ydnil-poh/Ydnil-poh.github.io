@@ -85,3 +85,10 @@ test('onRequest short-circuits the redirect and attaches the pin cookie to the F
   assert.equal(desktop.headers.get('set-cookie'), null);
   assert.equal(served, 2);
 });
+
+test('Google-Agent on a phone UA sees the Field; Lighthouse audits the phone path', () => {
+  const agent = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)';
+  assert.equal(mobileEntryDecision(req('/', agent)), null);
+  const lighthouse = 'Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse';
+  assert.equal(mobileEntryDecision(req('/', lighthouse)).redirect.headers.get('location'), '/mobile/');
+});

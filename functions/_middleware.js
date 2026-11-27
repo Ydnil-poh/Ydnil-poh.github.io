@@ -18,8 +18,14 @@ const KNOWN_AGENTS = [
   { pattern: /Meta-ExternalFetcher/i, agent: 'Meta-ExternalFetcher', category: 'ai' },
   { pattern: /DuckAssistBot/i, agent: 'DuckAssistBot', category: 'ai' },
   { pattern: /Gemini-Deep-Research/i, agent: 'Gemini-Deep-Research', category: 'ai' },
+  // Google-GeminiNotebook is NotebookLM's current token; the old name was
+  // documented as supported until August 2026, so both stay.
+  { pattern: /Google-GeminiNotebook/i, agent: 'Google-GeminiNotebook', category: 'ai' },
   { pattern: /Google-NotebookLM/i, agent: 'Google-NotebookLM', category: 'ai' },
   { pattern: /GoogleAgent-Mariner/i, agent: 'GoogleAgent-Mariner', category: 'ai' },
+  // Google-Agent: agents on Google infrastructure browsing for a user. Its
+  // UA is a full Chrome string (mobile and desktop) with no bot token.
+  { pattern: /Google-Agent/i, agent: 'Google-Agent', category: 'ai' },
   { pattern: /MistralAI-User/i, agent: 'MistralAI-User', category: 'ai' },
   // ExaUser fetches a page live when a person or Exa API app requests it.
   { pattern: /ExaUser/i, agent: 'ExaUser', category: 'ai' },
@@ -42,6 +48,8 @@ const KNOWN_AGENTS = [
   { pattern: /WhatsApp/i, agent: 'WhatsApp', category: 'preview' },
   { pattern: /Bluesky/i, agent: 'Bluesky-Cardyb', category: 'preview' },
   { pattern: /SkytabBot/i, agent: 'SkytabBot', category: 'preview' },
+  { pattern: /Google Web Preview/i, agent: 'Google-Web-Preview', category: 'preview' },
+  { pattern: /GoogleMessages/i, agent: 'GoogleMessages', category: 'preview' },
 
   // search — index crawlers, classical and AI search alike.
   { pattern: /OAI-SearchBot/i, agent: 'OAI-SearchBot', category: 'search' },
@@ -68,6 +76,12 @@ const KNOWN_AGENTS = [
   { pattern: /Google-InspectionTool/i, agent: 'Google-InspectionTool', category: 'search' },
   { pattern: /Google-Site-Verification/i, agent: 'Google-Site-Verification', category: 'search' },
   { pattern: /Google-Safety/i, agent: 'Google-Safety', category: 'search' },
+  // Observed in machine_events as Unknown Bot through 2026-11-24.
+  { pattern: /xAI-SearchBot/i, agent: 'xAI-SearchBot', category: 'search' },
+  { pattern: /Aranet-SearchBot/i, agent: 'Aranet-SearchBot', category: 'search' },
+  { pattern: /Bravebot/i, agent: 'Bravebot', category: 'search' },
+  // Meta's indexer for Meta AI search results — not the share unfurler.
+  { pattern: /meta-webindexer/i, agent: 'Meta-WebIndexer', category: 'search' },
 
   // crawler — corpus / training collection.
   { pattern: /GPTBot/i, agent: 'GPTBot', category: 'crawler' },
@@ -86,6 +100,39 @@ const KNOWN_AGENTS = [
   { pattern: /SERankingBacklinksBot/i, agent: 'SERankingBacklinksBot', category: 'crawler' },
   { pattern: /AgentTrustBot/i, agent: 'AgentTrustBot', category: 'crawler' },
   { pattern: /LivelapBot/i, agent: 'LivelapBot', category: 'crawler' },
+  // Observed in machine_events as Unknown Bot through 2026-11-24: AI
+  // corpus, media-monitoring, SEO and archiving crawlers.
+  { pattern: /DeepSeekBot/i, agent: 'DeepSeekBot', category: 'crawler' },
+  { pattern: /ElevenlabsCrawler/i, agent: 'ElevenlabsCrawler', category: 'crawler' },
+  { pattern: /trendictionbot/i, agent: 'TrendictionBot', category: 'crawler' },
+  { pattern: /DotBot/i, agent: 'DotBot', category: 'crawler' },
+  { pattern: /\bYaK\//, agent: 'Linkfluence-YaK', category: 'crawler' },
+  { pattern: /archive\.org_bot/i, agent: 'Archive.org-Bot', category: 'crawler' },
+
+  // Google tool / product fetchers (documented 2026-11-23 in Google's
+  // crawling docs, long active). They act for ads, measurement, Workspace
+  // or developer tooling — not search, not AI reading — and none carries a
+  // bot token. Named so they stop vanishing, but kept in unknown so they
+  // are observed and never scored. AppEngine-Google is appended to any
+  // custom UA, so it sits last.
+  { pattern: /Google-analytics-postbacks/i, agent: 'Google-Analytics-Postbacks', category: 'unknown' },
+  { pattern: /Google-Calendar-Importer/i, agent: 'Google-Calendar-Importer', category: 'unknown' },
+  { pattern: /GoogleDocs/i, agent: 'GoogleDocs', category: 'unknown' },
+  { pattern: /Google-Edu/i, agent: 'Google-Edu', category: 'unknown' },
+  { pattern: /pageburst/i, agent: 'Google-Pageburst', category: 'unknown' },
+  { pattern: /PlayStore-Google/i, agent: 'PlayStore-Google', category: 'unknown' },
+  { pattern: /Google-Apps-Script/i, agent: 'Google-Apps-Script', category: 'unknown' },
+  { pattern: /Google-Cloud-Tasks/i, agent: 'Google-Cloud-Tasks', category: 'unknown' },
+  { pattern: /GoogleImageProxy/i, agent: 'GoogleImageProxy', category: 'unknown' },
+  { pattern: /Chrome-Lighthouse/i, agent: 'Chrome-Lighthouse', category: 'unknown' },
+  { pattern: /APIs-Google/i, agent: 'APIs-Google', category: 'unknown' },
+  // Also seen in machine_events: ads checks, reading a page aloud for a
+  // user, and Chrome prefetching a search result before a human click.
+  { pattern: /AdsBot-Google/i, agent: 'AdsBot-Google', category: 'unknown' },
+  { pattern: /Mediapartners-Google/i, agent: 'Mediapartners-Google', category: 'unknown' },
+  { pattern: /Google-Read-Aloud/i, agent: 'Google-Read-Aloud', category: 'unknown' },
+  { pattern: /Chrome Privacy Preserving Prefetch Proxy/i, agent: 'Chrome-Prefetch-Proxy', category: 'unknown' },
+  { pattern: /AppEngine-Google/i, agent: 'AppEngine-Google', category: 'unknown' },
 ];
 
 const GENERIC_BOT = /bot|crawl|spider|slurp|fetch|scrape/i;
@@ -236,7 +283,11 @@ export function mobileEntryDecision(request) {
   }
 
   if (viewCookieOf(request.headers) === 'field') return null;
-  if (classify(request.headers.get('user-agent')) || request.cf?.verifiedBotCategory) return null;
+  // Lighthouse (PageSpeed Insights) audits as a phone would, so it follows
+  // the phone path instead of the bot skip.
+  const hit = classify(request.headers.get('user-agent'));
+  const audit = hit?.agent === 'Chrome-Lighthouse';
+  if (!audit && (hit || request.cf?.verifiedBotCategory)) return null;
   if (!isPhoneClient(request.headers)) return null;
 
   return {
