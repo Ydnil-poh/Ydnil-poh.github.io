@@ -28,10 +28,11 @@ export function nearestOpenSlot(preferred, occupied, profile = fieldLayoutProfil
 // the field carries. They are permanent: covered while a tile sits on the
 // cell, visible again once it leaves, so a cell can accumulate the layered
 // history of being written, erased, and written over. Moves, displacements,
-// and removals all leave one.
+// reseeds, and removals all leave one.
 const traceKindByEventType = new Map([
   ['layout.moved_within_region', 'moved'],
   ['layout.displaced', 'displaced'],
+  ['layout.reseeded', 'reseeded'],
   ['record.removed', 'removed'],
 ]);
 

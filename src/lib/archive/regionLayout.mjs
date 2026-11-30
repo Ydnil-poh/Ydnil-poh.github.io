@@ -1,10 +1,35 @@
 import { fieldLayoutProfile, nearestOpenSlot } from './fieldViewModel.mjs';
 
+// Footprints are sized for roughly two tiles per five cells so the soft
+// spacing below has room to leave gaps; the gaps fill in only under pressure.
 export const regionDensityPolicy = {
-  targetDensity: 0.72,
-  expandAbove: 0.82,
-  shrinkBelow: 0.48,
+  targetDensity: 0.4,
+  expandAbove: 0.55,
+  shrinkBelow: 0.25,
   minArea: 4,
+};
+
+// Soft spacing: a cell's placement score is its seed distance plus a crowding
+// penalty for every occupied neighbor (edge neighbors cost more than corner
+// ones) plus a deterministic per-cell jitter that keeps the result from
+// settling into a regular lattice. The edge penalty outweighs one step of seed
+// distance, so a tile prefers a roomy cell a little farther out over one that
+// touches a neighbor. Nothing is forbidden — once the roomy cells are taken,
+// crowded ones are used before the footprint grows.
+export const tileSpacingPolicy = {
+  edgePenalty: 2.5,
+  cornerPenalty: 1.2,
+  jitter: 1.0,
+};
+
+// Bootstrap seeds are laid out around the field center instead of being
+// stretched edge to edge: the projected spread is mapped into a radius that
+// grows with the square root of the total Region area, so a young archive sits
+// in the middle and widens outward as it grows.
+export const seedSpreadPolicy = {
+  radiusPerSqrtArea: 1.5,
+  minRadius: 3,
+  edgeMargin: 2,
 };
 
 export function regionIdForTag(tag) {
@@ -308,14 +333,46 @@ export function centralityFor(record, centroid) {
   return cosineSimilarity(record.embedding, centroid);
 }
 
-// Walk the footprint from the seed outward; the newcomer claims the first cell
-// that is open, or that is held by a strictly less central record of the same
-// Region.
+// Deterministic per-cell noise in [0, 1): the same Region and cell always get
+// the same value, so rebuilds stay stable.
+function cellJitter(regionId, slot) {
+  let hash = 0x811c9dc5;
+  const key = `${regionId}:${slot}`;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0) / 0x100000000;
+}
+
+export function crowdingPenalty(slot, occupied, profile = fieldLayoutProfile, policy = tileSpacingPolicy) {
+  const { col, row } = slotToCell(slot, profile);
+  let penalty = 0;
+  for (let dRow = -1; dRow <= 1; dRow += 1) {
+    for (let dCol = -1; dCol <= 1; dCol += 1) {
+      if (dRow === 0 && dCol === 0) continue;
+      const neighborCol = col + dCol;
+      const neighborRow = row + dRow;
+      if (neighborCol < 0 || neighborCol >= profile.cols || neighborRow < 0 || neighborRow >= profile.rows) continue;
+      if (!occupied.has(cellToSlot(neighborCol, neighborRow, profile))) continue;
+      penalty += (dRow === 0 || dCol === 0) ? policy.edgePenalty : policy.cornerPenalty;
+    }
+  }
+  return penalty;
+}
+
+function spacingScore(baseDistance, slot, regionId, occupied, profile, policy = tileSpacingPolicy) {
+  return baseDistance + crowdingPenalty(slot, occupied, profile, policy) + policy.jitter * cellJitter(regionId, slot);
+}
+
+// Walk the footprint from the seed outward, ordered by spacing score (seed
+// distance + crowding + jitter); the newcomer claims the first cell that is
+// open, or that is held by a strictly less central record of the same Region.
 function insertionTarget(record, region, centroid, occupied, occupantBySlot, profile) {
   const newcomerCentrality = centralityFor(record, centroid);
   const cells = slotsInFootprint(region.footprint, profile)
-    .map((slot) => ({ slot, distance: slotDistance(slot, region.seedSlot, profile) }))
-    .sort((a, b) => a.distance - b.distance || a.slot - b.slot);
+    .map((slot) => ({ slot, score: spacingScore(slotDistance(slot, region.seedSlot, profile), slot, region.id, occupied, profile) }))
+    .sort((a, b) => a.score - b.score || a.slot - b.slot);
 
   for (const cell of cells) {
     if (!occupied.has(cell.slot)) {
@@ -335,21 +392,22 @@ function insertionTarget(record, region, centroid, occupied, occupantBySlot, pro
   return { slot: -1, displaced: null, newcomerCentrality };
 }
 
-// A displaced record moves one ring outward: nearest open cell whose seed
-// distance is not smaller than the vacated cell's, falling back to any open
-// cell. Displacement never cascades — the target must already be open.
-function outwardOpenSlot(fromSlot, seedSlot, occupied, footprint, profile) {
-  const fromDistance = slotDistance(fromSlot, seedSlot, profile);
-  const candidates = slotsInFootprint(footprint, profile)
+// A displaced record moves outward: the open cell with the best spacing score
+// (move distance + crowding + jitter) among those whose seed distance is not
+// smaller than the vacated cell's, falling back to any open cell. Displacement
+// never cascades — the target must already be open.
+function outwardOpenSlot(fromSlot, region, occupied, profile) {
+  const fromDistance = slotDistance(fromSlot, region.seedSlot, profile);
+  const candidates = slotsInFootprint(region.footprint, profile)
     .filter((slot) => !occupied.has(slot))
     .map((slot) => ({
       slot,
-      seedDistance: slotDistance(slot, seedSlot, profile),
-      moveDistance: slotDistance(slot, fromSlot, profile),
+      seedDistance: slotDistance(slot, region.seedSlot, profile),
+      score: spacingScore(slotDistance(slot, fromSlot, profile), slot, region.id, occupied, profile),
     }));
   const outward = candidates.filter((candidate) => candidate.seedDistance >= fromDistance);
   const pool = outward.length > 0 ? outward : candidates;
-  pool.sort((a, b) => a.moveDistance - b.moveDistance || a.seedDistance - b.seedDistance || a.slot - b.slot);
+  pool.sort((a, b) => a.score - b.score || a.seedDistance - b.seedDistance || a.slot - b.slot);
   return pool[0]?.slot ?? -1;
 }
 
@@ -412,6 +470,38 @@ function normalizeRegion(region, profile) {
   };
 }
 
+// Keep the relative arrangement of the projected centroids but map their
+// bounding box into a window around the field center whose half-width (in
+// cells) is radiusPerSqrtArea × √totalArea (scaled by the field aspect
+// vertically), clamped so it never reaches the field edge. A single Region, or a flat axis, lands on the center line.
+export function centerAnchoredSeedPositions(projected, totalArea, profile = fieldLayoutProfile, policy = seedSpreadPolicy) {
+  const entries = [...(projected ?? new Map())].filter(([, position]) => position);
+  if (entries.length === 0) return new Map();
+
+  const xs = entries.map(([, position]) => Number(position.x ?? 0.5));
+  const ys = entries.map(([, position]) => Number(position.y ?? 0.5));
+  const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const halfX = (Math.max(...xs) - Math.min(...xs)) / 2;
+  const halfY = (Math.max(...ys) - Math.min(...ys)) / 2;
+
+  const radius = Math.max(policy.minRadius, policy.radiusPerSqrtArea * Math.sqrt(Math.max(0, totalArea)));
+  const radiusX = clamp(radius, 0, Math.max(0, profile.cols / 2 - policy.edgeMargin));
+  // cells are square, so the vertical half-width follows the field aspect
+  const radiusY = clamp(radius * (profile.rows / profile.cols), 0, Math.max(0, profile.rows / 2 - policy.edgeMargin));
+
+  const positions = new Map();
+  entries.forEach(([id], index) => {
+    const unitX = halfX === 0 ? 0 : (xs[index] - midX) / halfX;
+    const unitY = halfY === 0 ? 0 : (ys[index] - midY) / halfY;
+    positions.set(id, {
+      x: 0.5 + (unitX * radiusX) / profile.cols,
+      y: 0.5 + (unitY * radiusY) / profile.rows,
+    });
+  });
+  return positions;
+}
+
 function buildRegionCentroids(groups) {
   return new Map([...groups.values()].map((group) => [group.id, centroidEmbedding(group.records)]));
 }
@@ -437,7 +527,8 @@ export function buildRegions(records, previousManifest, projectEmbeddings, profi
 
   if (previousRegions.length === 0) {
     const centroidRecords = [...groups.values()].map((group) => ({ id: group.id, embedding: centroids.get(group.id) }));
-    const projected = projectEmbeddings(centroidRecords);
+    const totalArea = [...groups.values()].reduce((sum, group) => sum + targetAreaForCount(group.records.length), 0);
+    const projected = centerAnchoredSeedPositions(projectEmbeddings(centroidRecords), totalArea, profile);
     const occupiedSeeds = new Set();
     const occupiedFootprints = new Set();
     return [...groups.values()].map((group) => {
@@ -771,9 +862,9 @@ export function incrementalRegionLayout(records, previousManifest, projectEmbedd
     if (target.slot === -1) throw new Error(`Region ${region.id} has no open slot for new record ${record.id}`);
 
     if (target.displaced) {
-      let victimSlot = outwardOpenSlot(target.slot, region.seedSlot, occupied, region.footprint, profile);
+      let victimSlot = outwardOpenSlot(target.slot, region, occupied, profile);
       if (victimSlot === -1 && expandForPressure(region, 'displacement')) {
-        victimSlot = outwardOpenSlot(target.slot, region.seedSlot, occupied, region.footprint, profile);
+        victimSlot = outwardOpenSlot(target.slot, region, occupied, profile);
       }
       if (victimSlot === -1) {
         // occupant cannot be relocated; the newcomer settles for the nearest open cell instead
@@ -858,6 +949,27 @@ export function incrementalRegionLayout(records, previousManifest, projectEmbedd
 
   const byId = new Map(placedRecords.map((record) => [record.id, record]));
   const laidOutRecords = records.map((record) => byId.get(record.id));
+
+  // A reseed lays the field out from scratch, but the cells records left are
+  // still part of its history: every record that had a cell before and lands
+  // somewhere else now leaves a trace at its old cell.
+  if (options.regionReseed) {
+    const priorSlots = previousRecordSlotMaps(previousManifest, profile);
+    for (const record of laidOutRecords) {
+      const fromSlot = priorSlots.slotFor(record);
+      if (!Number.isInteger(fromSlot) || fromSlot === record.layoutSlot) continue;
+      layoutEvents.push({
+        eventType: 'layout.reseeded',
+        recordId: record.id,
+        regionId: record.regionId,
+        fromSlot,
+        toSlot: record.layoutSlot,
+        anchorId: null,
+        anchorKind: null,
+        metadata: { previousSlot: fromSlot },
+      });
+    }
+  }
   const maintainedRegions = options.sleepRebuild
     ? regions.map((region) => ({
       ...region,

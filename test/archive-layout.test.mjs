@@ -38,6 +38,8 @@ import {
 
 import {
   calculateRegionStats,
+  centerAnchoredSeedPositions,
+  crowdingPenalty,
   createRectFootprintAroundSeed,
   footprintArea,
   incrementalRegionLayout,
@@ -561,8 +563,19 @@ test('Region reseed mode ignores previous record slots for one-time tag migratio
   const layout = incrementalRegionLayout(records, previousManifest, () => projected, profile, { regionReseed: true });
   const slots = layout.records.map((record) => record.layoutSlot);
 
-  assert.deepEqual(slots, [15, 9]);
+  assert.deepEqual(slots, [15, 10]);
   assert.notDeepEqual(slots, [0, 23]);
+
+  // the cells the reseed abandoned stay behind as traces
+  const reseeded = layout.layoutEvents.filter((event) => event.eventType === 'layout.reseeded');
+  assert.deepEqual(reseeded.map((event) => [event.recordId, event.fromSlot, event.toSlot]), [
+    ['old-a', 0, 15],
+    ['old-b', 23, 10],
+  ]);
+  assert.deepEqual(deriveFieldTraces(layout.layoutEvents, profile).map((trace) => [trace.recordId, trace.slot, trace.kind]), [
+    ['old-a', 0, 'reseeded'],
+    ['old-b', 23, 'reseeded'],
+  ]);
 });
 
 test('Region stats calculate density from footprint slots', () => {
@@ -581,7 +594,7 @@ test('Region stats calculate density from footprint slots', () => {
     occupiedSlots: 2,
     availableSlots: 2,
     density: 0.5,
-    targetDensity: 0.72,
+    targetDensity: 0.4,
   });
 });
 
@@ -789,13 +802,14 @@ test('a more central newcomer claims the seed-side cell and displaces the occupa
   const displaced = layout.records.find((record) => record.id === 'old-a');
 
   assert.equal(newcomer.layoutSlot, 7);
-  assert.equal(displaced.layoutSlot, 1);
+  // soft spacing sends it to the corner cell (12) rather than the edge-adjacent one beside the newcomer
+  assert.equal(displaced.layoutSlot, 12);
   assert.equal(layout.records.find((record) => record.id === 'old-b').layoutSlot, 8);
   assert.ok(layout.layoutEvents.some((event) =>
     event.eventType === 'layout.displaced' &&
     event.recordId === 'old-a' &&
     event.fromSlot === 7 &&
-    event.toSlot === 1 &&
+    event.toSlot === 12 &&
     event.anchorId === 'new-core' &&
     event.anchorKind === 'inserted_record'
   ));
@@ -806,7 +820,7 @@ test('a more central newcomer claims the seed-side cell and displaces the occupa
   ));
 });
 
-test('a less central newcomer takes the nearest open cell without displacing anyone', () => {
+test('a less central newcomer takes a roomy open cell without displacing anyone', () => {
   const profile = { cols: 6, rows: 4 };
   const records = [
     { id: 'old-a', tags: ['walk'], date: '2026-01-01', embedding: [1, 0] },
@@ -834,7 +848,7 @@ test('a less central newcomer takes the nearest open cell without displacing any
 
   assert.equal(layout.records.find((record) => record.id === 'old-a').layoutSlot, 7);
   assert.equal(layout.records.find((record) => record.id === 'old-b').layoutSlot, 8);
-  assert.equal(layout.records.find((record) => record.id === 'new-edge').layoutSlot, 1);
+  assert.equal(layout.records.find((record) => record.id === 'new-edge').layoutSlot, 12);
   assert.equal(layout.layoutEvents.some((event) => event.eventType === 'layout.displaced'), false);
 });
 
@@ -871,6 +885,89 @@ test('a full footprint expands on the spot instead of failing the build', () => 
     event.eventType === 'region.footprint_emergency_expanded' &&
     event.regionId === regionIdForTag('walk')
   ));
+});
+
+test('soft spacing keeps new tiles off each other while the footprint has room', () => {
+  const profile = { cols: 9, rows: 9 };
+  const records = ['a', 'b', 'c', 'd'].map((id, index) => ({
+    id, tags: ['walk'], date: `2026-01-0${index + 1}`, embedding: [1, index * 0.1],
+  }));
+  const previousManifest = {
+    archiveView: {
+      field: {
+        regions: [{
+          id: regionIdForTag('walk'),
+          tag: 'walk',
+          seedSlot: 40,
+          footprint: { schemaVersion: 1, kind: 'rect', rect: { minCol: 2, maxCol: 6, minRow: 2, maxRow: 6 } },
+        }],
+        records: [],
+      },
+    },
+    records: [],
+  };
+
+  const layout = incrementalRegionLayout(records, previousManifest, () => new Map(), profile);
+  const slots = layout.records.map((record) => record.layoutSlot);
+  const occupied = new Set(slots);
+
+  assert.ok(slots.includes(40), 'the most central record still takes the seed');
+  for (const slot of slots) {
+    const others = new Set([...occupied].filter((other) => other !== slot));
+    const edgeOnly = crowdingPenalty(slot, others, profile, { edgePenalty: 1, cornerPenalty: 0 });
+    assert.equal(edgeOnly, 0, `slot ${slot} shares an edge with another tile`);
+  }
+});
+
+test('soft spacing yields to pressure instead of growing the footprint', () => {
+  const profile = { cols: 6, rows: 6 };
+  const records = ['a', 'b', 'c', 'd'].map((id, index) => ({
+    id, tags: ['walk'], date: `2026-01-0${index + 1}`, embedding: [1, index * 0.1],
+  }));
+  const previousManifest = {
+    archiveView: {
+      field: {
+        regions: [{
+          id: regionIdForTag('walk'),
+          tag: 'walk',
+          seedSlot: 14,
+          footprint: { schemaVersion: 1, kind: 'rect', rect: { minCol: 2, maxCol: 3, minRow: 2, maxRow: 3 } },
+        }],
+        records: [],
+      },
+    },
+    records: [],
+  };
+
+  const layout = incrementalRegionLayout(records, previousManifest, () => new Map(), profile);
+
+  assert.deepEqual(layout.records.map((record) => record.layoutSlot).sort((a, b) => a - b), [14, 15, 20, 21]);
+  assert.equal(layout.layoutEvents.some((event) => event.eventType === 'region.footprint_emergency_expanded'), false);
+});
+
+test('bootstrap seeds spread around the field center instead of the edges', () => {
+  const profile = { cols: 40, rows: 25 };
+  const projected = new Map([
+    ['tag:left', { x: 0, y: 0.5 }],
+    ['tag:right', { x: 1, y: 0.5 }],
+    ['tag:top', { x: 0.5, y: 0 }],
+    ['tag:bottom', { x: 0.5, y: 1 }],
+  ]);
+
+  const small = centerAnchoredSeedPositions(projected, 16, profile);
+  const large = centerAnchoredSeedPositions(projected, 10000, profile);
+
+  // relative order is kept, the window is centered
+  assert.ok(small.get('tag:left').x < 0.5 && small.get('tag:right').x > 0.5);
+  assert.ok(Math.abs(small.get('tag:left').x + small.get('tag:right').x - 1) < 1e-9);
+  // a small archive stays near the middle: radius 1.5 × √16 = 6 cells (3.75 rows)
+  assert.ok(Math.abs(small.get('tag:left').x * 40 - 14) < 1e-9);
+  assert.ok(Math.abs(small.get('tag:top').y * 25 - 8.75) < 1e-9);
+  // a large archive widens but keeps the edge margin
+  assert.ok(Math.abs(large.get('tag:left').x * 40 - 2) < 1e-9);
+  assert.ok(Math.abs(large.get('tag:bottom').y * 25 - 23) < 1e-9);
+  // a single Region sits on the center
+  assert.deepEqual(centerAnchoredSeedPositions(new Map([['tag:only', { x: 0.1, y: 0.9 }]]), 4, profile).get('tag:only'), { x: 0.5, y: 0.5 });
 });
 
 test('region boundary segments appear only where footprints touch', () => {
