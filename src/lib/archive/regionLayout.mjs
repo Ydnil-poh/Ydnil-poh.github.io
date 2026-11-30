@@ -472,8 +472,9 @@ function normalizeRegion(region, profile) {
 
 // Keep the relative arrangement of the projected centroids but map their
 // bounding box into a window around the field center whose half-width (in
-// cells) is radiusPerSqrtArea × √totalArea (scaled by the field aspect
-// vertically), clamped so it never reaches the field edge. A single Region, or a flat axis, lands on the center line.
+// cells) is radiusPerSqrtArea × √totalArea horizontally and rows/cols of that
+// vertically, clamped so it never reaches the field edge. A single Region, or
+// a flat axis, lands on the center line.
 export function centerAnchoredSeedPositions(projected, totalArea, profile = fieldLayoutProfile, policy = seedSpreadPolicy) {
   const entries = [...(projected ?? new Map())].filter(([, position]) => position);
   if (entries.length === 0) return new Map();
@@ -487,7 +488,9 @@ export function centerAnchoredSeedPositions(projected, totalArea, profile = fiel
 
   const radius = Math.max(policy.minRadius, policy.radiusPerSqrtArea * Math.sqrt(Math.max(0, totalArea)));
   const radiusX = clamp(radius, 0, Math.max(0, profile.cols / 2 - policy.edgeMargin));
-  // cells are square, so the vertical half-width follows the field aspect
+  // the window keeps the field's own cols:rows proportion, so the seeds spread
+  // in an ellipse shaped like the grid (in cells, not screen pixels — cells
+  // are drawn wider than tall)
   const radiusY = clamp(radius * (profile.rows / profile.cols), 0, Math.max(0, profile.rows / 2 - policy.edgeMargin));
 
   const positions = new Map();
