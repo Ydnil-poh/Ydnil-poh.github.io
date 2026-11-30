@@ -200,7 +200,9 @@ async function readPreviousManifest() {
   const deployedManifestUrl = process.env.ARCHIVE_PREVIOUS_MANIFEST_URL
     ?? (process.env.GITHUB_ACTIONS ? 'https://ydnil-poh.pages.dev/archive-manifest.json' : null);
 
-  if (deployedManifestUrl && !isRegionReseed) {
+  // A reseed discards the previous layout but still needs the deployed field
+  // to know which cells records leave behind, so it reads the same source.
+  if (deployedManifestUrl) {
     const deployedManifest = await readJsonFromUrl(deployedManifestUrl);
     if (deployedManifest) return deployedManifest;
   }
@@ -691,28 +693,26 @@ const previousRecordsById = new Map((previousManifest?.records ?? [])
 const previousSlotsById = new Map((previousManifest?.archiveView?.field?.records ?? [])
   .filter((record) => record?.id)
   .map((record) => [record.id, record.slot]));
-if (!isRegionReseed) {
-  for (const [id, previousRecord] of previousRecordsById) {
-    if (currentRecordIds.has(id)) continue;
-    const fromSlot = previousSlotsById.get(id) ?? previousRecord.layoutSlot ?? null;
-    if (!Number.isInteger(fromSlot)) continue;
-    layoutEvents.push({
-      eventType: 'record.removed',
-      recordId: id,
-      regionId: previousRecord.regionId ?? null,
-      fromSlot,
-      toSlot: null,
-      anchorId: null,
-      anchorKind: null,
-      metadata: { lastKnownSlot: fromSlot },
-    });
-  }
+for (const [id, previousRecord] of previousRecordsById) {
+  if (currentRecordIds.has(id)) continue;
+  const fromSlot = previousSlotsById.get(id) ?? previousRecord.layoutSlot ?? null;
+  if (!Number.isInteger(fromSlot)) continue;
+  layoutEvents.push({
+    eventType: 'record.removed',
+    recordId: id,
+    regionId: previousRecord.regionId ?? null,
+    fromSlot,
+    toSlot: null,
+    anchorId: null,
+    anchorKind: null,
+    metadata: { lastKnownSlot: fromSlot },
+  });
 }
 
 // Traces are permanent impressions: carry every previous one forward and add
 // this rebuild's vacated cells, each with a snapshot of the texture that sat
-// there (so removed records keep their last look). A region reseed resets the
-// field's memory, traces included.
+// there (so removed records keep their last look). A region reseed keeps the
+// field's memory too: its old cells become traces like any other move.
 const fieldRenderById = new Map(recordsWithTexture.map((record) => [record.id, record.textureViewModel.texture.renders.field]));
 const newTraces = deriveFieldTraces(layoutEvents).map((trace) => ({
   ...trace,
@@ -722,7 +722,7 @@ const newTraces = deriveFieldTraces(layoutEvents).map((trace) => ({
     ?? null,
 }));
 const fieldTraces = mergeFieldTraces(
-  isRegionReseed ? [] : (previousManifest?.archiveView?.field?.traces ?? []),
+  previousManifest?.archiveView?.field?.traces ?? [],
   newTraces
 );
 

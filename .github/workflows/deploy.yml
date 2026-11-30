@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      region_reseed:
+        description: 'Region reseed: lay every Region and tile out again from scratch (old cells stay as traces)'
+        type: boolean
+        default: false
   schedule:
     - cron: '10 18 * * *'
 
@@ -39,6 +44,8 @@ jobs:
       - name: Build archive field
         if: github.event_name != 'schedule'
         run: npm run build
+        env:
+          ARCHIVE_REGION_RESEED: ${{ github.event_name == 'workflow_dispatch' && inputs.region_reseed && '1' || '' }}
       - name: Build archive field (sleep rebuild)
         if: github.event_name == 'schedule'
         run: npm run build
