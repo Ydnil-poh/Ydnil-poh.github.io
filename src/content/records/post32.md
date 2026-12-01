@@ -3,7 +3,7 @@ title: 두더지는 에이전트다
 date: 2026-11-24
 location: 서울
 excerpt: 서서울미술관 《두더지들》의 전시 구성과 작품에 대한 아쉬움과 의미를 짚어본다.
-tags: [데굴데굴]
+tags: [뚜벅뚜벅]
 type: mediaRail
 visibility: public
 galleryFolder: "mole"
