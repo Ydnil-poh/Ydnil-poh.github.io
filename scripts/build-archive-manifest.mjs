@@ -42,13 +42,32 @@ function parseFrontmatter(raw) {
   const body = raw.slice(end + 4).trim();
   const data = {};
 
-  for (const line of block.split(/\r?\n/)) {
-    const match = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+  const unquote = (item) => item.trim().replace(/^['"]|['"]$/g, '');
+  const lines = block.split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
     if (!match) continue;
     const [, key, rawValue] = match;
     const value = rawValue.trim();
-    if (value.startsWith('[') && value.endsWith(']')) {
-      data[key] = value.slice(1, -1).split(',').map((item) => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+
+    // Obsidian writes list properties as a YAML block list:
+    //   tags:
+    //     - 뚜벅뚜벅
+    const listItems = [];
+    if (value === '') {
+      while (i + 1 < lines.length) {
+        const item = lines[i + 1].match(/^\s*-\s*(.*)$/);
+        if (!item) break;
+        listItems.push(unquote(item[1]));
+        i += 1;
+      }
+    }
+
+    if (listItems.length > 0) {
+      data[key] = listItems.filter(Boolean);
+    } else if (value.startsWith('[') && value.endsWith(']')) {
+      data[key] = value.slice(1, -1).split(',').map(unquote).filter(Boolean);
     } else if (/^\d+(\.\d+)?$/.test(value)) {
       data[key] = Number(value);
     } else {
@@ -547,7 +566,7 @@ const initial = await Promise.all(files.map(async (file) => {
     type: normalizedType,
     visibility: data.visibility ?? 'public',
     excerpt: data.excerpt ?? text.slice(0, 140),
-    tags: data.tags ?? [],
+    tags: Array.isArray(data.tags) ? data.tags : [data.tags].filter(Boolean),
     source: data.source ?? '',
     imageUrls: images,
     galleryFolder,
