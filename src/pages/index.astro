@@ -129,38 +129,69 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
 
       .status-row { display: flex; justify-content: space-between; }
 
+      /* The field keeps one cell shape whatever the monitor's aspect ratio:
+         --cell-ratio (width / height) is the shape the field had on the
+         reference 1920x1080 office screen when it still stretched to fill
+         the stage (measured ≈1.31 at a maximised browser's 1920x945).
+         The stage fills grid column 2 and is a size container; the cell
+         height is the smaller of "fit the stage width" and "fit the stage
+         height" once the panel chrome is taken off. The bordered panel is then sized
+         to the field and kept flush against the sidebar gap, so a wide
+         monitor puts its spare paper on the right instead of stretching the
+         field or leaving an empty frame. The chrome sums below
+         must track the panel's border, padding, meta and legend sizes. */
       .field-stage {
-        border: 1px solid var(--line);
+        --field-gap: 1px;
+        --field-padding: 18px;
+        --panel-chrome-x: 46px;  /* border 2 + padding 22*2 */
+        --panel-chrome-y: 115px; /* border 2 + padding 20+22 + meta 16 + scroll 18+6 + legend 1+14+16 */
+        --cell-ratio: 1.3;
+        --cell-h: max(12px, min(
+          ((100cqw - var(--panel-chrome-x) - 2 * var(--field-padding) + var(--field-gap)) / var(--cols) - var(--field-gap)) / var(--cell-ratio),
+          (100cqh - var(--panel-chrome-y) - 2 * var(--field-padding) + var(--field-gap)) / var(--rows) - var(--field-gap)
+        ));
+        --cell-w: calc(var(--cell-h) * var(--cell-ratio));
+        --field-width: calc(var(--cols) * (var(--cell-w) + var(--field-gap)) - var(--field-gap) + 2 * var(--field-padding));
+        container-type: size;
         display: grid;
         grid-column: 2;
         grid-row: 1;
-        grid-template-rows: auto minmax(0, 1fr) auto;
+        justify-items: start;
         min-height: 0;
         min-width: 0;
-        padding: 20px 22px 22px;
-        position: relative;
       }
 
-      .archive-meta { display: flex; justify-content: space-between; min-height: 16px; z-index: 4; }
+      .field-panel {
+        border: 1px solid var(--line);
+        display: grid;
+        grid-template-rows: 16px minmax(0, 1fr) auto;
+        height: 100%;
+        min-height: 0;
+        padding: 20px 22px 22px;
+        position: relative;
+        width: calc(var(--field-width) + var(--panel-chrome-x));
+      }
+
+      .archive-meta { display: flex; justify-content: space-between; line-height: 16px; white-space: nowrap; z-index: 4; }
 
       .field-scroll {
+        align-items: center;
+        display: grid;
+        justify-items: center;
         min-height: 0;
         min-width: 0;
         overflow: hidden;
         padding-bottom: 6px;
+        padding-top: 18px;
       }
 
       .field {
-        --field-gap: 1px;
-        --field-padding: 18px;
         --tile-inset: 1px;
         background: rgba(247, 243, 235, 0.52);
         display: grid;
         gap: var(--field-gap);
-        grid-template-columns: repeat(var(--cols), minmax(16px, 1fr));
-        grid-template-rows: repeat(var(--rows), minmax(16px, 1fr));
-        height: 100%;
-        margin-top: 18px;
+        grid-template-columns: repeat(var(--cols), var(--cell-w));
+        grid-template-rows: repeat(var(--rows), var(--cell-h));
         min-height: 0;
         min-width: 0;
         background-image:
@@ -371,7 +402,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       .record-node .archive-texture { display: block; height: 100%; width: 100%; }
       .record-node .archive-texture--field { filter: saturate(0.82) contrast(0.92); }
 
-      .legend { border-top: 1px solid var(--line); display: flex; gap: 18px; justify-content: space-between; padding-top: 14px; }
+      .legend { border-top: 1px solid var(--line); display: flex; gap: 18px; justify-content: space-between; line-height: 16px; overflow: hidden; padding-top: 14px; white-space: nowrap; }
       .legend b { color: var(--ink); font-weight: 500; }
       .sleep-note { margin-left: auto; }
 
@@ -465,7 +496,8 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         <h1>Ydnil-poh <span>archive</span></h1>
       </section>
 
-      <section class="field-stage" aria-label="semantic archive field">
+      <section class="field-stage" aria-label="semantic archive field" style={`--cols:${COLS};--rows:${ROWS};`}>
+       <div class="field-panel">
         <div class="archive-meta">
           <span>archive as of</span>
           <span>{archiveDate}</span>
@@ -521,6 +553,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
           <span>terracotta = human · olive wash = AI-read</span>
           <span class="sleep-note">sleep rebuild: nightly</span>
         </div>
+       </div>
       </section>
 
       <aside class="inspector" id="detail-panel" aria-label="selected record" aria-hidden="true">
