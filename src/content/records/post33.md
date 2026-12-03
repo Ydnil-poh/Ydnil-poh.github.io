@@ -3,7 +3,7 @@ title: 방문객이라는 작업 환경
 date: 2026-11-28
 location: 인천
 excerpt: 인천아트플랫폼 오픈스튜디오에서, 시민과의 교류가 창작의 제약만은 아니라는 작가의 이야기를 들었다.
-tags: "뚜벅뚜벅"
+tags: [뚜벅뚜벅]
 type: standard
 visibility: public
 galleryFolder: ""
