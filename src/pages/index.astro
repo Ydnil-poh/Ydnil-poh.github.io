@@ -153,7 +153,8 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       .field {
         --field-gap: 1px;
         --field-padding: 18px;
-        --tile-inset: 1px;
+        --tile-inset: 0px;
+        --texture-inset: 1px; /* texture + AI wash sit this far inside the record box, evenly on all sides */
         background: rgba(247, 243, 235, 0.52);
         display: grid;
         gap: var(--field-gap);
@@ -171,11 +172,15 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         background-size:
           calc((100% - var(--field-padding) - var(--field-padding) + var(--field-gap)) / var(--cols))
           calc((100% - var(--field-padding) - var(--field-padding) + var(--field-gap)) / var(--rows));
+        /* the dark lines sit in the gaps between cells (one --field-gap
+           before each cell), so every tile sits between two lines with the
+           same distance to each — symmetric on all four sides. The white
+           highlight is the cell's first row/column, under the tile. */
         background-position:
+          calc(var(--field-padding) - var(--field-gap)) calc(var(--field-padding) - var(--field-gap)),
+          calc(var(--field-padding) - var(--field-gap)) calc(var(--field-padding) - var(--field-gap)),
           var(--field-padding) var(--field-padding),
-          var(--field-padding) var(--field-padding),
-          var(--field-padding) calc(var(--field-padding) + var(--field-gap)),
-          calc(var(--field-padding) + var(--field-gap)) var(--field-padding);
+          var(--field-padding) var(--field-padding);
         overflow: hidden;
         padding: var(--field-padding);
         position: relative;
@@ -253,13 +258,22 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         position: absolute;
         z-index: 2;
       }
-      .region-seam { position: absolute; --fade-in: 30%; --fade-out: 70%; }
+      /* seams use the grid's own pitch (cell + gap), so a seam's 1px core
+         lands exactly on the gap line between two cells and its ends meet
+         cell edges — not the cell-only fraction of the field width. */
+      .region-seam {
+        position: absolute;
+        --fade-in: 30%;
+        --fade-out: 70%;
+        --pitch-x: calc((100% + var(--field-gap)) / var(--cols));
+        --pitch-y: calc((100% + var(--field-gap)) / var(--rows));
+      }
       .region-seam::before,
       .region-seam::after { content: ""; position: absolute; }
       .region-seam--v {
-        height: calc(var(--len) / var(--rows) * 100%);
-        left: calc(var(--x) / var(--cols) * 100%);
-        top: calc(var(--y1) / var(--rows) * 100%);
+        height: calc(var(--len) * var(--pitch-y) - var(--field-gap));
+        left: calc(var(--x) * var(--pitch-x) - var(--field-gap) / 2);
+        top: calc(var(--y1) * var(--pitch-y));
         width: 0;
       }
       .region-seam--v::before {
@@ -285,9 +299,9 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       }
       .region-seam--h {
         height: 0;
-        left: calc(var(--x1) / var(--cols) * 100%);
-        top: calc(var(--y) / var(--rows) * 100%);
-        width: calc(var(--len) / var(--cols) * 100%);
+        left: calc(var(--x1) * var(--pitch-x));
+        top: calc(var(--y) * var(--pitch-y) - var(--field-gap) / 2);
+        width: calc(var(--len) * var(--pitch-x) - var(--field-gap));
       }
       .region-seam--h::before {
         background: linear-gradient(to right,
@@ -318,6 +332,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         mix-blend-mode: multiply;
         opacity: calc(0.58 + var(--score) * 0.36);
         overflow: hidden;
+        padding: var(--texture-inset);
         text-decoration: none;
         z-index: 3;
       }
@@ -340,7 +355,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       }
       .record-node:focus,
       .record-node:hover,
-      .record-node.is-selected { outline: 1px solid rgba(37, 35, 29, 0.45); outline-offset: 4px; }
+      .record-node.is-selected { outline: 1px solid rgba(37, 35, 29, 0.45); outline-offset: calc(var(--tile-inset) + var(--field-gap) - 1px); } /* lands on the gap lines on all four sides */
 
       /* hue = human attention presence (runtime layer); ink weight stays
          semantic via --score opacity, sharpness stays attention volume via
@@ -359,7 +374,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
          breadth, normalized rebuild-locally; zero renders no overlay. */
       .record-node .machine-wash {
         color: #5b5f3f;
-        inset: 0;
+        inset: var(--texture-inset);
         opacity: calc(var(--machine, 0) * 0.55);
         pointer-events: none;
         position: absolute;
