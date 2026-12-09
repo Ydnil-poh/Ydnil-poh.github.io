@@ -800,9 +800,22 @@ const manifest = {
 };
 
 await mkdir(path.dirname(outputPath), { recursive: true });
+// Keeps the file readable when opened by hand:
+// - two-number arrays (rle runs) fold to `[0, 1]`
+// - any list made only of those pairs folds onto one line
+// - flat objects holding only numbers (positions, rects, stats) fold to
+//   `{ "x": 0.5, "y": 0.18 }`
+const jsonNumber = String.raw`-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?`;
+function joinFoldedLines(lines) {
+  return lines.trim().split(/,?\n\s+/).map((line) => line.replace(/,$/, '')).join(', ');
+}
 function formatManifestJson(value) {
   return JSON.stringify(value, null, 2)
-    .replace(/\[\n(\s+)(-?\d+(?:\.\d+)?),\n\1(-?\d+(?:\.\d+)?)\n\s+\]/g, '[$2, $3]') + "\n";
+    .replace(new RegExp(String.raw`\[\n(\s+)(${jsonNumber}),\n\1(${jsonNumber})\n\s+\]`, 'g'), '[$2, $3]')
+    .replace(new RegExp(String.raw`\[\n((?:\s+\[${jsonNumber}, ${jsonNumber}\],?\n)+)\s+\]`, 'g'),
+      (_, pairs) => `[${joinFoldedLines(pairs)}]`)
+    .replace(new RegExp(String.raw`\{\n((?:\s+"[^"\n]+": ${jsonNumber},?\n)+)\s+\}`, 'g'),
+      (_, members) => `{ ${joinFoldedLines(members)} }`) + "\n";
 }
 
 const manifestJson = formatManifestJson(manifest);
