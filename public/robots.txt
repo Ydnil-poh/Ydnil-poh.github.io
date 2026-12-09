@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://ydnil-poh.pages.dev/sitemap-index.xml

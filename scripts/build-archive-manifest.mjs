@@ -7,11 +7,11 @@ import { deriveFieldTraces, generateFieldViewModel, mergeFieldTraces } from '../
 import { incrementalRegionLayout } from '../src/lib/archive/regionLayout.mjs';
 import { attentionScoreFor, generateTextureViewModel, normalizedRuntimeScore } from '../src/lib/archive/texturePipeline.mjs';
 import { textureOpacityByValue } from '../src/lib/archive/textureRenderContract.mjs';
+import { SITE_URL } from '../site.config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const recordsDir = path.join(root, 'src', 'content', 'records');
 const outputPath = path.join(root, 'public', 'archive-manifest.json');
-const debugLayoutPath = path.join(root, 'public', 'archive-layout-debug.json');
 const supabaseUrl = process.env.SUPABASE_URL ?? process.env.PUBLIC_SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const supabaseStorageBucket = process.env.SUPABASE_STORAGE_BUCKET ?? 'img';
@@ -217,7 +217,7 @@ async function readJsonFromUrl(url) {
 
 async function readPreviousManifest() {
   const deployedManifestUrl = process.env.ARCHIVE_PREVIOUS_MANIFEST_URL
-    ?? (process.env.GITHUB_ACTIONS ? 'https://ydnil-poh.pages.dev/archive-manifest.json' : null);
+    ?? (process.env.GITHUB_ACTIONS ? new URL('/archive-manifest.json', SITE_URL).href : null);
 
   // A reseed discards the previous layout but still needs the deployed field
   // to know which cells records leave behind, so it reads the same source.
@@ -662,12 +662,6 @@ const recordsWithTexture = semanticRecords.map((record) => {
   };
 });
 
-const textureDebugRecords = recordsWithTexture.map((record) => ({
-  id: record.id,
-  semanticBlocks: record.textureViewModel.debug.semanticBlocks,
-  layoutGraph: record.textureViewModel.debug.layoutGraph,
-}));
-
 const records = recordsWithTexture.map((record) => ({
   id: record.id,
   slug: record.id,
@@ -813,13 +807,6 @@ function formatManifestJson(value) {
 
 const manifestJson = formatManifestJson(manifest);
 await writeFile(outputPath, manifestJson);
-await writeFile(debugLayoutPath, formatManifestJson({
-  schemaVersion: 1,
-  generatedAt: manifest.generatedAt,
-  source: 'src/content/records',
-  layoutEvents,
-  records: textureDebugRecords,
-}));
 
 const legacyTextureBytes = Buffer.byteLength(JSON.stringify(records.flatMap((record) => Object.values(record.texture.renders).map((render) => ({
   width: render.width,
@@ -837,7 +824,6 @@ const textureReduction = legacyTextureBytes > 0
   : '0.0';
 
 console.log(`archive manifest written: ${path.relative(root, outputPath)} (${records.length} records, ${Buffer.byteLength(manifestJson)} bytes)`);
-console.log(`archive layout debug written: ${path.relative(root, debugLayoutPath)} (${textureDebugRecords.length} records, ${layoutEvents.length} layout events)`);
 console.log(`texture encoding rle4: ${legacyTextureBytes} bytes legacy cells -> ${rleTextureBytes} bytes rle4 (${textureReduction}% smaller)`);
 await syncSupabase(semanticRecords, {
   rebuildId,
