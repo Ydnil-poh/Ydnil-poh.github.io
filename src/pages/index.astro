@@ -3,6 +3,7 @@ import manifest from '../../public/archive-manifest.json';
 import { createArchiveIndexView } from '../lib/archive/pageViewModel.mjs';
 import { attentionSourceFor, machineTint, machineTintScale } from '../lib/archive/texturePipeline.mjs';
 import { pickGuideExample } from '../lib/archive/guideExample.mjs';
+import { getPublicRecordsNewestFirst } from '../lib/publicRecords.js';
 
 const {
   cols: COLS,
@@ -27,8 +28,8 @@ const guideItems = [
   { term: 'region', text: '같은 글감이 모이는 곳. 옅은 선은 영역끼리 맞닿은 곳.', focus: 'region' },
   { term: 'trace', text: '옮겨 가기 전의 자리.', focus: 'trace' },
   { term: 'waiting cell', text: '앞으로 놓일 자리.', focus: 'empty' },
-  { term: 'sleep', text: '밤마다 다시 정리한다. 자리는 크게 바뀌지 않는다.', focus: '' },
-  { term: 'view list', text: '같은 글을 날짜순 목록으로 본다.', focus: 'viewlist' },
+  { term: 'sleep', text: '밤마다 다시 정리한다. 자리는 크게 바뀌지 않는다.', focus: 'sleep' },
+  { term: 'list', text: '같은 글을 날짜순 목록으로 본다. 아래 view에서 고른다.', focus: 'viewlist' },
 ];
 
 const backendConfig = {
@@ -36,6 +37,19 @@ const backendConfig = {
   key: import.meta.env.PUBLIC_SUPABASE_ANON_KEY ?? '',
 };
 const archiveDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' }).format(new Date(manifest.generatedAt));
+
+// The list view: the same public records RSS and /mobile/ use, newest
+// first, grouped by month. It only shows when a visitor picks "list" —
+// the Field stays the default view of this page.
+const fmtMonth = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', timeZone: 'Asia/Seoul' });
+const fmtDay = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul' });
+const listGroups = [];
+for (const record of await getPublicRecordsNewestFirst()) {
+  const label = fmtMonth.format(record.date);
+  const last = listGroups[listGroups.length - 1];
+  if (last && last.label === label) last.items.push(record);
+  else listGroups.push({ label, items: [record] });
+}
 const siteDescription = '개인 기록을 의미 기반 지형 위에 배치하는 아카이브 필드. 기록의 위치는 의미적 유사성이, 질감은 본문 구조가, 선명도는 관심이 결정한다.';
 const canonicalUrl = new URL('/', Astro.site).href;
 // Static portrait of the field for link unfurlers — preview bots only fetch
@@ -123,6 +137,37 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         margin: 0 0 4px;
       }
 
+      /* the field's region-seam ink line, sitting in a faint smudge of the
+         same ink rather than a light halo, so it reads as pressed into the
+         paper instead of floating on it */
+      .brand-seam {
+        display: block;
+        height: 1px; /* not 0: an empty block's margins would collapse into the intro's */
+        margin-top: 22px;
+        position: relative;
+        width: 100%;
+      }
+      .brand-seam::before,
+      .brand-seam::after { content: ""; left: 0; position: absolute; width: 100%; }
+      .brand-seam::before {
+        background: radial-gradient(ellipse 50% 50% at 46% 50%,
+          rgba(74, 66, 50, 0.07) 0%,
+          rgba(74, 66, 50, 0.035) 55%,
+          rgba(74, 66, 50, 0) 100%);
+        filter: blur(2.5px);
+        height: 9px;
+        top: -4.5px;
+      }
+      .brand-seam::after {
+        background: linear-gradient(to right,
+          rgba(74, 66, 50, 0) 0%,
+          rgba(74, 66, 50, 0.34) 30%,
+          rgba(74, 66, 50, 0.34) 70%,
+          rgba(74, 66, 50, 0) 100%);
+        height: 1px;
+        top: -0.5px;
+      }
+
       .intro {
         color: var(--muted);
         font-size: 12px;
@@ -131,49 +176,56 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         word-break: keep-all;
       }
 
-      .ways { align-items: stretch; display: flex; flex-direction: column; gap: 6px; width: 104px; }
-      .ways a,
-      .guide-toggle {
-        background: rgba(247, 243, 235, 0.6);
-        border: 1px solid var(--line);
+      /* quiet controls — plain muted words that turn terracotta only while
+         they are hovered, focused or active. */
+      .guide-toggle,
+      .view-switch button {
+        background: none;
+        border: 0;
         color: var(--muted);
         cursor: pointer;
-        display: block;
         font: inherit;
         font-size: 12px;
-        letter-spacing: 0.04em;
-        line-height: 1;
-        padding: 7px 10px;
-        text-align: left;
-        text-decoration: none;
-        transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+        padding: 0;
+        transition: color 160ms ease;
       }
-      .ways a:hover,
       .guide-toggle:hover,
-      .ways a:focus-visible,
-      .guide-toggle:focus-visible { border-color: var(--warm); color: var(--ink); outline: none; }
-      .guide-toggle[aria-expanded="true"] { background: var(--paper-2); border-color: var(--warm); color: var(--ink); }
-      /* the guide's view list item points at the button itself */
-      body:has(#field[data-guide-focus="viewlist"]) .ways a { border-color: var(--warm); color: var(--ink); }
+      .guide-toggle:focus-visible,
+      .guide-toggle[aria-expanded="true"],
+      .view-switch button:not([aria-pressed="true"]):hover,
+      .view-switch button:focus-visible { color: var(--warm); outline: none; }
+      /* brackets hint that about is something to press, without making it
+         a button-shaped object; they stay out of the accessible name */
+      .guide-toggle::before { content: "["; content: "[" / ""; margin-right: 2px; }
+      .guide-toggle::after { content: "]"; content: "]" / ""; margin-left: 2px; }
+      /* in the list view the guide describes nothing on screen, so about
+         is disabled and fades almost out of sight */
+      .guide-toggle,
+      .guide { transition: opacity 220ms ease, visibility 220ms ease, color 160ms ease; }
+      .guide-toggle:disabled { color: var(--muted); cursor: default; opacity: 0.22; }
+      .view-switch { display: inline-flex; gap: 6px; }
+      .view-switch i { font-style: normal; opacity: 0.5; }
+      .view-switch button[aria-pressed="true"] { color: var(--ink); cursor: default; }
+      /* the guide's view list item points at the list switch */
+      body:has(#field[data-guide-focus="viewlist"]) .view-switch button[data-view="list"] { color: var(--warm); }
+      /* the guide's sleep item points at the legend's sleep note */
+      .sleep-note { transition: color 160ms ease; }
+      body:has(#field[data-guide-focus="sleep"]) .sleep-note { color: var(--warm); }
 
-      /* about guide — fades in under the brand; the status block fades out
-         to give it the column. Text stays in the DOM for readers and
-         machines that never press the button. */
-      .guide,
-      .status { transition: opacity 220ms ease, visibility 220ms ease; }
+      /* about guide — fades in under the brand. Text stays in the DOM for
+         readers and machines that never press the button. */
       .guide {
         color: var(--muted);
         font-size: 12px;
         line-height: 1.55;
         margin-top: 18px;
-        max-height: calc(100vh - 190px);
+        max-height: calc(100vh - 250px);
         opacity: 0;
         overflow-y: auto;
         visibility: hidden;
         word-break: keep-all;
       }
       body.guide-open .guide { opacity: 1; visibility: visible; }
-      body.guide-open .status { opacity: 0; visibility: hidden; }
       .guide-items { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
       .guide-items li { border-left: 1px solid transparent; cursor: default; outline: none; padding: 4px 0 4px 8px; }
       .guide-items li:hover,
@@ -255,6 +307,42 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       }
 
       .archive-meta { display: flex; justify-content: space-between; min-height: 16px; z-index: 4; }
+
+      /* list view — takes the Field's place in the same stage while the
+         visitor has picked "list"; the legend describes the Field, so it
+         steps out with it. */
+      body.view-list .field-scroll,
+      body.view-list .legend { display: none; }
+      .record-list {
+        grid-row: 2;
+        margin-top: 18px;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 0 18px 8px;
+        scrollbar-color: rgba(92, 83, 67, 0.16) transparent;
+        scrollbar-width: thin;
+      }
+      .record-list::-webkit-scrollbar { width: 6px; }
+      .record-list::-webkit-scrollbar-track { background: transparent; }
+      .record-list::-webkit-scrollbar-thumb { background: rgba(92, 83, 67, 0.16); border-radius: 3px; }
+      .record-list[hidden] { display: none; }
+      .record-list h2 { color: var(--ink); font-size: 12px; font-weight: 500; margin: 40px 0 8px; }
+      .record-list section:first-child h2 { margin-top: 4px; }
+      .record-list a {
+        border-top: 1px solid var(--line);
+        color: var(--ink);
+        display: grid;
+        gap: 3px 20px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding: 10px 0;
+        text-decoration: none;
+      }
+      .record-list a:hover .list-title,
+      .record-list a:focus-visible .list-title { color: var(--warm); }
+      .record-list a:focus-visible { outline: none; }
+      .list-title { font-size: 14px; transition: color 160ms ease; }
+      .record-list time { color: var(--muted); font-size: 12px; }
+      .list-excerpt { color: var(--muted); font-size: 12px; grid-column: 1 / -1; line-height: 1.6; }
 
       .field-scroll {
         min-height: 0;
@@ -590,12 +678,9 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
   <body>
     <main class="archive-shell">
       <section class="brand" aria-label="archive identity">
-        <h1>Ydnil-poh <span>archive</span></h1>
+        <h1>Ydnil-poh <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide">about</button></h1>
+        <span class="brand-seam" aria-hidden="true"></span>
         <p class="intro">각각의 타일은 하나의 글이다. 비슷한 글은 가까이 모인다.</p>
-        <nav class="ways" aria-label="other ways in">
-          <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide">about</button>
-          <a href="/mobile/">view list</a>
-        </nav>
         <section class="guide" id="guide" aria-label="how to read the field">
           <ul class="guide-items">
             {guideItems.map((item) => (
@@ -666,6 +751,20 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
             })}
           </div>
         </div>
+        <div class="record-list" id="record-list" aria-label="records, newest first" hidden>
+          {listGroups.map((group) => (
+            <section>
+              <h2>{group.label}</h2>
+              {group.items.map((record) => (
+                <a href={`/records/${record.slug}/`}>
+                  <span class="list-title">{record.title}</span>
+                  <time datetime={record.date.toISOString()}>{fmtDay.format(record.date)}</time>
+                  {record.excerpt && <span class="list-excerpt">{record.excerpt}</span>}
+                </a>
+              ))}
+            </section>
+          ))}
+        </div>
         <div class="legend" aria-label="field legend">
           <span><b>{fieldRecords.length}</b> records</span>
           <span><b>{emptyTiles.length}</b> waiting cells</span>
@@ -707,8 +806,12 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
 
       <section class="status" aria-label="archive state">
         <div class="status-row"><span>records</span><span>{fieldRecords.length}</span></div>
-        <div class="status-row"><span>view</span><span>field</span></div>
-        <div class="status-row"><span>sleep</span><span>nightly</span></div>
+        <div class="status-row">
+          <span>view</span>
+          <span class="view-switch" role="group" aria-label="view">
+            <button type="button" data-view="field" aria-pressed="true">field</button><i aria-hidden="true">·</i><button type="button" data-view="list" aria-pressed="false">list</button>
+          </span>
+        </div>
       </section>
     </main>
 
@@ -861,6 +964,39 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         return result;
       }
 
+      // field · list switch — the same page, two views. The choice lives in
+      // the URL (?view=list) so a reload or a shared link keeps it; no
+      // parameter means the Field, which stays the default.
+      const recordList = document.getElementById('record-list');
+      const viewButtons = document.querySelectorAll('.view-switch button');
+
+      function setView(view, { updateUrl = true } = {}) {
+        const isList = view === 'list';
+        document.body.classList.toggle('view-list', isList);
+        if (recordList) recordList.hidden = !isList;
+        viewButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
+        // The guide explains the Field; in the list it has nothing to point
+        // at, so about is closed and disabled there.
+        const about = document.getElementById('guide-toggle');
+        if (about) {
+          about.disabled = isList;
+          if (isList) {
+            document.body.classList.remove('guide-open');
+            about.setAttribute('aria-expanded', 'false');
+          }
+        }
+        if (!updateUrl) return;
+        const url = new URL(window.location.href);
+        if (isList) url.searchParams.set('view', 'list');
+        else url.searchParams.delete('view');
+        history.replaceState(null, '', url);
+      }
+
+      viewButtons.forEach((button) => {
+        button.addEventListener('click', () => setView(button.dataset.view));
+      });
+      if (new URLSearchParams(window.location.search).get('view') === 'list') setView('list', { updateUrl: false });
+
       const guideToggle = document.getElementById('guide-toggle');
       const fieldEl = document.getElementById('field');
 
@@ -868,8 +1004,8 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         if (!fieldEl) return;
         if (focus) {
           fieldEl.dataset.guideFocus = focus;
-          // view list points at a sidebar button, so the field stays as is
-          fieldEl.classList.toggle('is-guiding', focus !== 'viewlist');
+          // list and sleep point at words outside the field, so the field stays as is
+          fieldEl.classList.toggle('is-guiding', focus !== 'viewlist' && focus !== 'sleep');
         } else {
           delete fieldEl.dataset.guideFocus;
           fieldEl.classList.remove('is-guiding');
