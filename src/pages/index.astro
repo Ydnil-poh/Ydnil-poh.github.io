@@ -2,6 +2,7 @@
 import manifest from '../../public/archive-manifest.json';
 import { createArchiveIndexView } from '../lib/archive/pageViewModel.mjs';
 import { attentionSourceFor, machineTint, machineTintScale } from '../lib/archive/texturePipeline.mjs';
+import { pickGuideExample } from '../lib/archive/guideExample.mjs';
 
 const {
   cols: COLS,
@@ -10,12 +11,25 @@ const {
   emptyTiles,
   traces,
   regionSeams,
+  regionNames,
   clientRecords,
   recordById,
   selected,
 } = createArchiveIndexView(manifest);
 
 const machineScale = machineTintScale(fieldRecords.map((record) => record.attentionSnapshot));
+const guideExampleId = pickGuideExample(fieldRecords, { cols: COLS, rows: ROWS, machineScale });
+
+// The about guide: what each Field element means. `focus` names what the
+// field highlights while the item is hovered or focused.
+const guideItems = [
+  { term: 'tile', text: '기록 하나. 무늬는 기록의 실루엣. 작은 점은 가장 최근 기록을 표시.', focus: 'tile' },
+  { term: 'region', text: '같은 글감이 모이는 곳. 옅은 선은 영역끼리 맞닿은 곳.', focus: 'region' },
+  { term: 'trace', text: '옮겨 가기 전의 자리.', focus: 'trace' },
+  { term: 'waiting cell', text: '앞으로 놓일 자리.', focus: 'empty' },
+  { term: 'sleep', text: '밤마다 다시 정리한다. 자리는 크게 바뀌지 않는다.', focus: '' },
+  { term: 'view list', text: '같은 글을 날짜순 목록으로 본다.', focus: 'viewlist' },
+];
 
 const backendConfig = {
   url: import.meta.env.PUBLIC_SUPABASE_URL ?? '',
@@ -108,6 +122,105 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         line-height: 1;
         margin: 0 0 4px;
       }
+
+      .intro {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.6;
+        margin: 14px 0 10px;
+        word-break: keep-all;
+      }
+
+      .ways { align-items: stretch; display: flex; flex-direction: column; gap: 6px; width: 104px; }
+      .ways a,
+      .guide-toggle {
+        background: rgba(247, 243, 235, 0.6);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        cursor: pointer;
+        display: block;
+        font: inherit;
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        padding: 7px 10px;
+        text-align: left;
+        text-decoration: none;
+        transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+      }
+      .ways a:hover,
+      .guide-toggle:hover,
+      .ways a:focus-visible,
+      .guide-toggle:focus-visible { border-color: var(--warm); color: var(--ink); outline: none; }
+      .guide-toggle[aria-expanded="true"] { background: var(--paper-2); border-color: var(--warm); color: var(--ink); }
+      /* the guide's view list item points at the button itself */
+      body:has(#field[data-guide-focus="viewlist"]) .ways a { border-color: var(--warm); color: var(--ink); }
+
+      /* about guide — fades in under the brand; the status block fades out
+         to give it the column. Text stays in the DOM for readers and
+         machines that never press the button. */
+      .guide,
+      .status { transition: opacity 220ms ease, visibility 220ms ease; }
+      .guide {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.55;
+        margin-top: 18px;
+        max-height: calc(100vh - 190px);
+        opacity: 0;
+        overflow-y: auto;
+        visibility: hidden;
+        word-break: keep-all;
+      }
+      body.guide-open .guide { opacity: 1; visibility: visible; }
+      body.guide-open .status { opacity: 0; visibility: hidden; }
+      .guide-items { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
+      .guide-items li { border-left: 1px solid transparent; cursor: default; outline: none; padding: 4px 0 4px 8px; }
+      .guide-items li:hover,
+      .guide-items li:focus-visible { border-left-color: var(--warm); color: var(--ink); }
+      .guide-items b { color: var(--ink); display: block; font-weight: 500; }
+      .guide-walk { border-top: 1px solid var(--line); margin: 12px 0 0; padding: 10px 0 0 8px; }
+
+      /* guide focus — while an item is hovered, the field dims and shows
+         only what that item describes. */
+      .field.is-guiding .record-node { opacity: calc((0.58 + var(--score) * 0.36) * 0.3); transition: opacity 220ms ease; }
+      .field[data-guide-focus="tile"] .record-node[data-guide-example],
+      .field[data-guide-focus="tile"] .record-node.is-latest {
+        opacity: calc(0.58 + var(--score) * 0.36);
+        outline: 1px solid rgba(37, 35, 29, 0.45);
+        outline-offset: calc(var(--tile-inset) + var(--field-gap) - 1px);
+      }
+      .field[data-guide-focus="region"] .region-seams { filter: brightness(0.5) contrast(1.6); }
+
+      /* region place names — written on the paper like names on a map,
+         same size for every Region. Shown while the guide's 영역 item is
+         in focus. Same pitch maths as the seams. */
+      .region-names {
+        inset: var(--field-padding);
+        pointer-events: none;
+        position: absolute;
+        z-index: 5;
+      }
+      .region-name {
+        --pitch-x: calc((100% + var(--field-gap)) / var(--cols));
+        --pitch-y: calc((100% + var(--field-gap)) / var(--rows));
+        color: var(--muted);
+        font-size: 11px;
+        left: calc(var(--x) * var(--pitch-x));
+        letter-spacing: 0.14em;
+        opacity: 0;
+        position: absolute;
+        text-shadow: 0 0 3px var(--paper-2), 0 0 6px var(--paper-2), 0 0 10px var(--paper-2);
+        top: calc(var(--y) * var(--pitch-y));
+        transform: translate(-50%, -50%);
+        transition: opacity 220ms ease;
+        white-space: nowrap;
+      }
+      .region-name--start { transform: translate(0, -50%); }
+      .region-name--end { transform: translate(-100%, -50%); }
+      .field[data-guide-focus="region"] .region-name { opacity: 0.6; }
+      .field[data-guide-focus="trace"] .trace-ghost .trace-bars { opacity: 0.5; }
+      .field[data-guide-focus="empty"] .empty-tile { background: rgba(255, 253, 246, 0.45); }
 
       .brand span,
       .archive-meta,
@@ -478,6 +591,22 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
     <main class="archive-shell">
       <section class="brand" aria-label="archive identity">
         <h1>Ydnil-poh <span>archive</span></h1>
+        <p class="intro">각각의 타일은 하나의 글이다. 비슷한 글은 가까이 모인다.</p>
+        <nav class="ways" aria-label="other ways in">
+          <button class="guide-toggle" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide">about</button>
+          <a href="/mobile/">view list</a>
+        </nav>
+        <section class="guide" id="guide" aria-label="how to read the field">
+          <ul class="guide-items">
+            {guideItems.map((item) => (
+              <li tabindex="0" data-focus={item.focus}>
+                <b>{item.term}</b>
+                <span>{item.text}</span>
+              </li>
+            ))}
+          </ul>
+          <p class="guide-walk">타일을 선택해서 개요를 확인해본다. 마음에 들었다면 본문을 더 살펴본다.</p>
+        </section>
       </section>
 
       <section class="field-stage" aria-label="semantic archive field">
@@ -509,12 +638,20 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
                 })}
               </div>
             )}
+            {regionNames.length > 0 && (
+              <div class="region-names" aria-hidden="true">
+                {regionNames.map((place) => (
+                  <span class={`region-name region-name--${place.align}`} style={`--x:${place.x};--y:${place.y};`}>{place.name}</span>
+                ))}
+              </div>
+            )}
             {fieldRecords.map((record) => {
               const tint = machineTint(record.attentionSnapshot, machineScale);
               return (
                 <a
                   class={`record-node ${record.field.isLatest ? 'is-latest' : ''}`}
                   data-record-id={record.id}
+                  data-guide-example={record.id === guideExampleId ? '' : undefined}
                   data-attention={attentionSourceFor(record.attentionSnapshot)}
                   href={record.url}
                   style={`--col:${record.field.col};--row:${record.field.row};--score:${record.score};${tint > 0 ? `--machine:${tint};` : ''}`}
@@ -724,10 +861,46 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         return result;
       }
 
+      const guideToggle = document.getElementById('guide-toggle');
+      const fieldEl = document.getElementById('field');
+
+      function setGuideFocus(focus) {
+        if (!fieldEl) return;
+        if (focus) {
+          fieldEl.dataset.guideFocus = focus;
+          // view list points at a sidebar button, so the field stays as is
+          fieldEl.classList.toggle('is-guiding', focus !== 'viewlist');
+        } else {
+          delete fieldEl.dataset.guideFocus;
+          fieldEl.classList.remove('is-guiding');
+        }
+      }
+
+      function setGuideOpen(isOpen) {
+        document.body.classList.toggle('guide-open', isOpen);
+        guideToggle?.setAttribute('aria-expanded', String(isOpen));
+        if (!isOpen) setGuideFocus('');
+      }
+
+      guideToggle?.addEventListener('click', () => {
+        setGuideOpen(!document.body.classList.contains('guide-open'));
+      });
+
+      document.querySelectorAll('.guide-items li').forEach((item) => {
+        const show = () => setGuideFocus(item.dataset.focus || '');
+        item.addEventListener('mouseenter', show);
+        item.addEventListener('focus', show);
+        item.addEventListener('click', show);
+        item.addEventListener('mouseleave', () => setGuideFocus(''));
+        item.addEventListener('blur', () => setGuideFocus(''));
+      });
+
       close.addEventListener('click', closePanel);
       backdrop.addEventListener('click', closePanel);
       window.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') closePanel();
+        if (event.key !== 'Escape') return;
+        closePanel();
+        setGuideOpen(false);
       });
 
       fetchBackendAttention().catch(() => {});
