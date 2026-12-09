@@ -36,6 +36,15 @@ const backendConfig = {
   url: import.meta.env.PUBLIC_SUPABASE_URL ?? '',
   key: import.meta.env.PUBLIC_SUPABASE_ANON_KEY ?? '',
 };
+// Google takes a result's site name from the home page's WebSite data.
+// Without it, results on this pages.dev host were labelled "Cloudflare".
+const siteNameData = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'Ydnil-poh Archive',
+  alternateName: ['Ydnil-poh', 'Ydnil-poh Archive Field'],
+  url: 'https://ydnil-poh.pages.dev/',
+});
 const archiveDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' }).format(new Date(manifest.generatedAt));
 
 // The list view: the same public records RSS and /mobile/ use, newest
@@ -69,7 +78,8 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
     <meta property="og:title" content="Ydnil-poh Archive Field" />
     <meta property="og:description" content={siteDescription} />
     <meta property="og:url" content={canonicalUrl} />
-    <meta property="og:site_name" content="Ydnil-poh Archive Field" />
+    <meta property="og:site_name" content="Ydnil-poh Archive" />
+    <script type="application/ld+json" set:html={siteNameData}></script>
     <meta property="og:image" content={ogImageUrl} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
