@@ -43,7 +43,7 @@ const siteNameData = JSON.stringify({
   '@type': 'WebSite',
   name: 'Ydnil-poh Archive',
   alternateName: ['Ydnil-poh', 'Ydnil-poh Archive Field'],
-  url: 'https://ydnil-poh.pages.dev/',
+  url: new URL('/', Astro.site).href,
 });
 const archiveDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' }).format(new Date(manifest.generatedAt));
 

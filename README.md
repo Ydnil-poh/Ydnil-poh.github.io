@@ -207,9 +207,7 @@ semantic blocks (문단 / !youtube)
 - `embeddingProjection`: 영속된 투영 축 상태
 - `rebuild`: id, 모드, 변경 레코드 수
 
-**이전 매니페스트 해석 순서**: `ARCHIVE_PREVIOUS_MANIFEST_URL` → (GitHub Actions에서는) 배포본 `https://ydnil-poh.pages.dev/archive-manifest.json` → 로컬 파일. CI가 배포본에서 이어가므로 공간 기억은 배포를 넘어 지속되고, repo에 커밋된 매니페스트는 로컬 dev/테스트용 fixture다.
-
-`public/archive-layout-debug.json`에는 레코드별 semantic block/layout graph와 이번 rebuild의 레이아웃 이벤트가 담긴다.
+**이전 매니페스트 해석 순서**: `ARCHIVE_PREVIOUS_MANIFEST_URL` → (GitHub Actions에서는) 배포본 `<SITE_URL>/archive-manifest.json`(`site.config.mjs`) → 로컬 파일. CI가 배포본에서 이어가므로 공간 기억은 배포를 넘어 지속되고, repo에 커밋된 매니페스트는 로컬 dev/테스트용 fixture다.
 
 ---
 
