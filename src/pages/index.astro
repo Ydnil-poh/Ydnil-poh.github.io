@@ -231,7 +231,9 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       .guide-items li:hover,
       .guide-items li:focus-visible { border-left-color: var(--warm); color: var(--ink); }
       .guide-items b { color: var(--ink); display: block; font-weight: 500; }
-      .guide-walk { border-top: 1px solid var(--line); margin: 12px 0 0; padding: 10px 0 0 8px; }
+      /* the guide's closing line uses the same seam as the one under the title */
+      .guide .brand-seam { margin-top: 12px; }
+      .guide-walk { margin: 0; padding: 10px 0 0 8px; }
 
       /* guide focus — while an item is hovered, the field dims and shows
          only what that item describes. */
@@ -690,6 +692,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
               </li>
             ))}
           </ul>
+          <span class="brand-seam" aria-hidden="true"></span>
           <p class="guide-walk">타일을 선택해서 개요를 확인해본다. 마음에 들었다면 본문을 더 살펴본다.</p>
         </section>
       </section>
