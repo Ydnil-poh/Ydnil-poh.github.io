@@ -110,9 +110,7 @@ export function renderTextureInverseSvg(payload: TextureRenderPayload | undefine
 
 export function renderTextureSet(renders: TextureRenderSet | undefined) {
   return {
-    field: renderTextureSvg(renders?.field),
-    // the modal is large enough for direction to read, so it draws strokes;
-    // field tiles stay as filled cells (a cell is about one screen pixel there)
+    field: renders?.field ? renderTextureStrokeSvg(renders.field) : texturePlaceholder(),
     modal: renders?.modal ? renderTextureStrokeSvg(renders.modal) : texturePlaceholder(),
   };
 }
