@@ -1,4 +1,4 @@
-import { assertTextureRenderPayload, textureMaxCellValue, textureRenderPayloadSchemaVersion } from './textureRenderContract.mjs';
+import { assertTextureRenderPayload, decodeTextureRenderPayload, textureMaxCellValue, textureRenderPayloadSchemaVersion } from './textureRenderContract.mjs';
 
 export const textureLayoutProfile = {
   width: 64,
@@ -73,6 +73,15 @@ export function remapToneForPolicy(tone, policy) {
     }
   }
   return best;
+}
+
+// Re-tones a payload through an LOD policy without resampling it. Surfaces
+// large enough to resolve the source raster (mobile thumbnails, 72x54px)
+// keep its structure — frames, rails, line ends — and show LOD through the
+// weight palette alone: one flat weight at LOD0, the full palette at LOD2.
+export function remapTexturePayloadTones(payload, policy) {
+  const values = decodeTextureRenderPayload(payload).map((tone) => remapToneForPolicy(tone, policy));
+  return { ...payload, rle: encodeRle4(values) };
 }
 
 export function semanticDensityForScore(score) {

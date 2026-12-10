@@ -43,3 +43,21 @@ test('diagonals are thinner by sqrt(2) so ink per cell matches', () => {
   const svg = renderTextureStrokeSvg(payload(2, 2, [3, 0, 0, 3]));
   assert.match(svg, /stroke-width="0\.396"/);
 });
+
+test('thumbnail keeps the full raster and carries field LOD as the weight palette', async () => {
+  const { renderTextureSet } = await import('../src/lib/archiveTexture.ts');
+  const { remapTexturePayloadTones, textureLodPolicies } = await import('../src/lib/archive/texturePipeline.mjs');
+  const modal = { ...payload(5, 4, frame), role: 'modal', className: 'archive-texture archive-texture--modal' };
+  const field = { ...payload(2, 1, [2, 2]), role: 'field', lod: 0 };
+
+  // LOD0 flattens every tone to one weight; LOD2 keeps the frame/screen split
+  assert.deepEqual([...new Set(remapTexturePayloadTones(modal, textureLodPolicies[0]).rle.map(([tone]) => tone))], [2]);
+  assert.deepEqual(remapTexturePayloadTones(modal, textureLodPolicies[2]).rle, modal.rle);
+
+  const flat = renderTextureSet({ field, modal }).thumb;
+  const full = renderTextureSet({ field: { ...field, lod: 2 }, modal }).thumb;
+  assert.match(flat, /viewBox="0 0 5 4"/);
+  assert.match(flat, /archive-texture--thumb/);
+  assert.equal((flat.match(/stroke-width="/g) ?? []).length, 1);
+  assert.ok((full.match(/stroke-width="/g) ?? []).length > 1);
+});
