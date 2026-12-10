@@ -92,6 +92,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <style>
       :root {
+        --stage-pad-bottom: 14px; /* shared by the legend and the sidebar view row */
         --paper: #ede8de;
         --paper-2: #f7f3eb;
         --ink: #25231d;
@@ -106,12 +107,17 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       *::before,
       *::after { box-sizing: border-box; }
 
+      /* Size the page to the visible viewport (100% of html), not 100vh.
+         When a narrow window shows a horizontal scrollbar, 100vh still
+         counts the space under it, while the fixed sidebar measures from
+         the visible bottom, so the view row and the legend drifted apart. */
+      html { height: 100%; }
       body {
         background: var(--paper);
         color: var(--ink);
         font-family: "Inter", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+        height: 100%;
         margin: 0;
-        min-height: 100vh;
       }
 
       body::before {
@@ -127,14 +133,17 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         gap: 24px;
         grid-template-columns: 178px minmax(920px, 1fr);
         grid-template-rows: minmax(0, 1fr);
-        height: 100vh;
+        height: 100%;
         padding: 22px 30px 20px;
         position: relative;
       }
 
+      /* The sidebar (brand + status) is placed against the shell, not the
+         screen, so on a narrow window it scrolls sideways with the Field
+         instead of the Field sliding underneath it. */
       .brand {
         left: 30px;
-        position: fixed;
+        position: absolute;
         top: 22px;
         width: 178px;
         z-index: 10;
@@ -216,6 +225,9 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       .view-switch { display: inline-flex; gap: 6px; }
       .view-switch i { font-style: normal; opacity: 0.5; }
       .view-switch button[aria-pressed="true"] { color: var(--ink); cursor: default; }
+      /* the chosen view wears the same brackets as about */
+      .view-switch button[aria-pressed="true"]::before { content: "["; content: "[" / ""; margin-right: 2px; }
+      .view-switch button[aria-pressed="true"]::after { content: "]"; content: "]" / ""; margin-left: 2px; }
       /* the guide's view list item points at the list switch */
       body:has(#field[data-guide-focus="viewlist"]) .view-switch button[data-view="list"] { color: var(--warm); }
       /* the guide's sleep item points at the legend's sleep note */
@@ -294,12 +306,14 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       .sleep-note { color: var(--muted); font-size: 12px; }
 
       .status {
-        bottom: 20px;
+        /* sits on the legend's line: shell padding (20) + stage border (1)
+           + the stage's bottom padding */
+        bottom: calc(21px + var(--stage-pad-bottom));
         display: grid;
         gap: 10px;
         left: 30px;
         line-height: 1.4;
-        position: fixed;
+        position: absolute;
         width: 178px;
         z-index: 10;
       }
@@ -314,7 +328,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
         grid-template-rows: auto minmax(0, 1fr) auto;
         min-height: 0;
         min-width: 0;
-        padding: 20px 22px 22px;
+        padding: 20px 22px var(--stage-pad-bottom);
         position: relative;
       }
 
@@ -568,7 +582,7 @@ const ogImageUrl = new URL('/og-field.png', Astro.site).href;
       }
       .record-node:focus,
       .record-node:hover,
-      .record-node.is-selected { outline: 1px solid rgba(37, 35, 29, 0.45); outline-offset: calc(var(--tile-inset) + var(--field-gap) - 1px); } /* lands on the gap lines on all four sides */
+      .record-node.is-selected { outline: 1px solid var(--warm); outline-offset: calc(var(--tile-inset) + var(--field-gap) - 1px); } /* lands on the gap lines on all four sides */
 
       /* hue = human attention presence (runtime layer); ink weight stays
          semantic via --score opacity, sharpness stays attention volume via
