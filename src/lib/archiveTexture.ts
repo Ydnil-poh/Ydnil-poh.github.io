@@ -3,6 +3,7 @@ import {
   decodeTextureRenderPayload,
   textureOpacityByValue,
 } from './archive/textureRenderContract.mjs';
+import { renderTextureStrokeSvg } from './archive/textureStrokes.mjs';
 import type { TextureRenderPayload } from './archive/textureRenderContract.mjs';
 
 type TextureRenderRole = 'field' | 'modal';
@@ -110,6 +111,8 @@ export function renderTextureInverseSvg(payload: TextureRenderPayload | undefine
 export function renderTextureSet(renders: TextureRenderSet | undefined) {
   return {
     field: renderTextureSvg(renders?.field),
-    modal: renderTextureSvg(renders?.modal),
+    // the modal is large enough for direction to read, so it draws strokes;
+    // field tiles stay as filled cells (a cell is about one screen pixel there)
+    modal: renders?.modal ? renderTextureStrokeSvg(renders.modal) : texturePlaceholder(),
   };
 }
