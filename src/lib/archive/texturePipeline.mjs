@@ -38,44 +38,25 @@ export function quantizeTextureOpacity(opacity) {
   return Math.min(textureMaxCellValue, Math.round(numeric * textureMaxCellValue));
 }
 
-// Field tiles render at roughly 25px wide, so a cell must stay near or above
-// a screen pixel for the step to read: 12x9 is visibly blocky, 24x18 is the
-// baseline grain, 40x30 reads as smooth. Linear 1.33x steps were
-// indistinguishable at tile scale.
+// Field tiles draw as strokes (textureStrokes.mjs), and at 13-26px tall a
+// tile can only show so many separate lines: LOD is how many lines a tile
+// resolves, not how many cells it holds. Each step adds lines (3 / 5 / 7)
+// and horizontal precision (12 / 24 / 40 columns) for line ends. At 18px a
+// row pitch of 4.5 / 2.7 / 1.9px stays a visible line at every step.
 export const textureLodRenderResolutions = {
-  0: { width: 12, height: 9 },
-  1: { width: 24, height: 18 },
-  2: { width: 40, height: 30 },
+  0: { width: 12, height: 3 },
+  1: { width: 24, height: 5 },
+  2: { width: 40, height: 7 },
 };
 
-// allowedTones limits the tone palette per LOD so fidelity reads at tile
-// scale even where resolution steps are sub-pixel: LOD0 is one flat mid tone,
+// allowedTones limits the stroke weights per LOD: LOD0 is one flat weight,
 // LOD1 splits into light/full, LOD2 keeps the whole palette.
+// bandInkCoverage: share of a source row's span that must be ink for that
+// row to count toward its band.
 export const textureLodPolicies = {
-  0: {
-    lod: 0,
-    coverageThreshold: 0.6,
-    removeIsolatedPixels: true,
-    minimumBlockSize: 2,
-    preserveThinLines: false,
-    allowedTones: [2],
-  },
-  1: {
-    lod: 1,
-    coverageThreshold: 0.45,
-    removeIsolatedPixels: false,
-    minimumBlockSize: 1,
-    preserveThinLines: false,
-    allowedTones: [1, 3],
-  },
-  2: {
-    lod: 2,
-    coverageThreshold: 0.3,
-    removeIsolatedPixels: false,
-    minimumBlockSize: 1,
-    preserveThinLines: true,
-    allowedTones: [1, 2, 3],
-  },
+  0: { lod: 0, bandInkCoverage: 0.5, allowedTones: [2] },
+  1: { lod: 1, bandInkCoverage: 0.5, allowedTones: [1, 3] },
+  2: { lod: 2, bandInkCoverage: 0.5, allowedTones: [1, 2, 3] },
 };
 
 // Nearest allowed tone; ties resolve to the darker tone so mid coverage never
@@ -390,112 +371,44 @@ export function rasterizeTextureLayoutGraph(graph) {
   return canvas;
 }
 
-function neighborCount(values, width, height, x, y) {
-  let count = 0;
-
-  for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-    for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-      if (offsetX === 0 && offsetY === 0) continue;
-      const neighborX = x + offsetX;
-      const neighborY = y + offsetY;
-      if (neighborX < 0 || neighborX >= width || neighborY < 0 || neighborY >= height) continue;
-      count += values[neighborY * width + neighborX] ? 1 : 0;
-    }
-  }
-
-  return count;
-}
-
-function removeSmallTextureBlocks(values, width, height, minimumBlockSize) {
-  if (minimumBlockSize <= 1) return values;
-
-  const nextValues = [...values];
-  const visited = new Set();
-
-  for (let index = 0; index < values.length; index += 1) {
-    if (!values[index] || visited.has(index)) continue;
-
-    const component = [];
-    const queue = [index];
-    visited.add(index);
-
-    for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
-      const currentIndex = queue[queueIndex];
-      component.push(currentIndex);
-      const x = currentIndex % width;
-      const y = Math.floor(currentIndex / width);
-      const neighbors = [
-        [x - 1, y],
-        [x + 1, y],
-        [x, y - 1],
-        [x, y + 1],
-      ];
-
-      for (const [neighborX, neighborY] of neighbors) {
-        if (neighborX < 0 || neighborX >= width || neighborY < 0 || neighborY >= height) continue;
-        const neighborIndex = neighborY * width + neighborX;
-        if (!values[neighborIndex] || visited.has(neighborIndex)) continue;
-        visited.add(neighborIndex);
-        queue.push(neighborIndex);
-      }
-    }
-
-    if (component.length < minimumBlockSize) {
-      for (const componentIndex of component) {
-        nextValues[componentIndex] = 0;
-      }
-    }
-  }
-
-  return nextValues;
-}
-
-function applyTextureLodMorphology(values, width, height, policy) {
-  let nextValues = values;
-
-  if (policy.removeIsolatedPixels) {
-    nextValues = nextValues.map((value, index) => {
-      if (!value) return 0;
-      const x = index % width;
-      const y = Math.floor(index / width);
-      return neighborCount(nextValues, width, height, x, y) > 0 ? value : 0;
-    });
-  }
-
-  return removeSmallTextureBlocks(nextValues, width, height, policy.minimumBlockSize ?? 1);
-}
-
-export function downsampleQuantizedTexture(sourceValues, sourceWidth, sourceHeight, targetWidth, targetHeight, policy = textureLodPolicies[0]) {
+// Band pooling: each target row is a band of source rows. A cell takes ink
+// when any row of its band is ink across the cell's span, so short records
+// never pool away to an empty tile; its tone is how much of the band is ink,
+// so a band of dense text draws heavier than one crossing a paragraph gap.
+// Ink per tile stays comparable across LODs; only the line count changes.
+export function downsampleTextureBands(sourceValues, sourceWidth, sourceHeight, targetWidth, targetHeight, policy = textureLodPolicies[0]) {
+  const threshold = policy.bandInkCoverage ?? 0.5;
   const values = [];
 
   for (let y = 0; y < targetHeight; y += 1) {
     const startY = Math.floor((y * sourceHeight) / targetHeight);
-    const endY = Math.max(startY + 1, Math.ceil(((y + 1) * sourceHeight) / targetHeight));
+    const endY = Math.max(startY + 1, Math.floor(((y + 1) * sourceHeight) / targetHeight));
 
     for (let x = 0; x < targetWidth; x += 1) {
       const startX = Math.floor((x * sourceWidth) / targetWidth);
       const endX = Math.max(startX + 1, Math.ceil(((x + 1) * sourceWidth) / targetWidth));
-      let total = 0;
-      let count = 0;
+      let inkedRows = 0;
+      let ink = 0;
 
       for (let sourceY = startY; sourceY < endY; sourceY += 1) {
+        let total = 0;
         for (let sourceX = startX; sourceX < endX; sourceX += 1) {
           total += sourceValues[sourceY * sourceWidth + sourceX];
-          count += 1;
+        }
+        const coverage = total / ((endX - startX) * textureMaxCellValue);
+        if (coverage >= threshold) {
+          inkedRows += 1;
+          ink += coverage;
         }
       }
 
-      // ink fraction: source cells are tone levels 0..max, so normalize by the
-      // maximum so thresholds keep their original visible-set semantics
-      const coverage = count > 0 ? total / (count * textureMaxCellValue) : 0;
-      const hasThinLine = policy.preserveThinLines && total > 0;
-      values.push(coverage >= policy.coverageThreshold || hasThinLine
-        ? remapToneForPolicy(Math.max(1, quantizeTextureOpacity(coverage)), policy)
+      values.push(inkedRows
+        ? remapToneForPolicy(Math.max(1, quantizeTextureOpacity(ink / (endY - startY))), policy)
         : 0);
     }
   }
 
-  return applyTextureLodMorphology(values, targetWidth, targetHeight, policy);
+  return values;
 }
 
 export function textureRenderResolutionForLod(lod) {
@@ -510,7 +423,7 @@ export function generateTextureRenderPayload(sourceValues, sourceWidth, sourceHe
     : textureRenderResolutionForLod(renderLod);
   const values = usesSourceMask
     ? sourceValues
-    : downsampleQuantizedTexture(
+    : downsampleTextureBands(
       sourceValues,
       sourceWidth,
       sourceHeight,

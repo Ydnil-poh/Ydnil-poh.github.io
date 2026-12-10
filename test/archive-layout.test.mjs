@@ -8,7 +8,7 @@ import { deriveFieldTraces, generateFieldViewModel, mergeFieldTraces } from '../
 import { renderTextureInverseSvg, renderTextureSet, renderTextureSvg } from '../src/lib/archiveTexture.ts';
 import { createArchiveIndexView } from '../src/lib/archive/pageViewModel.mjs';
 import {
-  downsampleQuantizedTexture,
+  downsampleTextureBands,
   remapToneForPolicy,
   extractSemanticBlocks,
   generateTextureLayoutGraph,
@@ -85,8 +85,8 @@ test('render payload validates against the runtime schema contract', () => {
   assert.equal(isTextureRenderPayload(payload), true);
   assert.equal(payload.lod, 0);
   assert.equal(payload.width, 12);
-  assert.equal(payload.height, 9);
-  assert.equal(decodeTextureRenderPayload(payload).length, 108);
+  assert.equal(payload.height, 3);
+  assert.equal(decodeTextureRenderPayload(payload).length, 36);
 });
 
 test('texture cells quantize opacity into four tone levels', () => {
@@ -99,16 +99,27 @@ test('texture cells quantize opacity into four tone levels', () => {
   assert.equal(quantizeTextureOpacity(Number.NaN), 0);
 });
 
-test('field downsampling keeps mid tones instead of flattening to a binary mask', () => {
+test('band downsampling grades tone by how much of the band is ink', () => {
   const ink = textureMaxCellValue;
+  // two source rows pool into one band: the left span is ink on both rows,
+  // the right span on one row only
   const source = [
     ink, ink, ink, ink,
-    ink, ink, ink, 0,
+    ink, ink, 0, 0,
   ];
-  const values = downsampleQuantizedTexture(source, 4, 2, 2, 1, textureLodPolicies[2]);
+  const values = downsampleTextureBands(source, 4, 2, 2, 1, textureLodPolicies[2]);
 
   assert.equal(values[0], 3);
   assert.equal(values[1], 2);
+});
+
+test('band downsampling keeps a short record visible at the coarsest LOD', () => {
+  const ink = textureMaxCellValue;
+  // one inked row out of sixteen: averaging would drop it, pooling keeps it
+  const source = Array.from({ length: 4 * 16 }, (_, index) => (index < 4 ? ink : 0));
+  const values = downsampleTextureBands(source, 4, 16, 2, 1, textureLodPolicies[0]);
+
+  assert.deepEqual(values, [2, 2]);
 });
 
 test('LOD policies restrict the tone palette so fidelity reads at tile scale', () => {
@@ -129,8 +140,8 @@ test('LOD policies restrict the tone palette so fidelity reads at tile scale', (
     ink, ink, ink, ink,
     ink, ink, ink, 0,
   ];
-  const flat = downsampleQuantizedTexture(source, 4, 2, 2, 1, textureLodPolicies[0]);
-  const split = downsampleQuantizedTexture(source, 4, 2, 2, 1, textureLodPolicies[1]);
+  const flat = downsampleTextureBands(source, 4, 2, 2, 1, textureLodPolicies[0]);
+  const split = downsampleTextureBands(source, 4, 2, 2, 1, textureLodPolicies[1]);
 
   assert.deepEqual([...new Set(flat.filter((value) => value > 0))], [2]);
   assert.ok(split.filter((value) => value > 0).every((value) => value === 1 || value === 3));
@@ -181,13 +192,10 @@ test('runtime score selects an LOD policy after rebuild-local log normalization'
   assert.equal(runtimeLodForNormalizedScore(0.5), 1);
   assert.equal(runtimeLodForNormalizedScore(0.9), 2);
   assert.equal(normalizedRuntimeScore({ runtimeScore: 9 }, Math.log1p(9)), 1);
-  assert.equal(textureLodPolicies[0].coverageThreshold, 0.6);
-  assert.equal(textureLodPolicies[1].coverageThreshold, 0.45);
-  assert.equal(textureLodPolicies[2].coverageThreshold, 0.3);
-  assert.equal(textureLodPolicies[2].preserveThinLines, true);
-  assert.deepEqual(textureLodRenderResolutions[0], { width: 12, height: 9 });
-  assert.deepEqual(textureLodRenderResolutions[1], { width: 24, height: 18 });
-  assert.deepEqual(textureLodRenderResolutions[2], { width: 40, height: 30 });
+  // LOD is line count: 3 / 5 / 7 lines, 12 / 24 / 40 columns
+  assert.deepEqual(textureLodRenderResolutions[0], { width: 12, height: 3 });
+  assert.deepEqual(textureLodRenderResolutions[1], { width: 24, height: 5 });
+  assert.deepEqual(textureLodRenderResolutions[2], { width: 40, height: 7 });
 });
 
 test('tile hue encodes human attention presence; machine renders as a graded tint', () => {
@@ -275,7 +283,7 @@ test('runtime LOD is applied only to field render payloads', () => {
   assert.equal(view.texture.renders.field.lod, 2);
   assert.equal(view.texture.density, 'low');
   assert.equal(view.texture.renders.field.width, 40);
-  assert.equal(view.texture.renders.field.height, 30);
+  assert.equal(view.texture.renders.field.height, 7);
   assert.equal(view.texture.renders.modal.lod, 1);
   assert.equal(view.texture.renders.modal.width, 64);
   assert.equal(view.texture.renders.modal.height, 48);
@@ -300,15 +308,15 @@ test('semantic score alone does not raise texture LOD', () => {
   assert.equal(view.texture.density, 'high');
   assert.equal(view.texture.renders.field.lod, 0);
   assert.equal(view.texture.renders.field.width, 12);
-  assert.equal(view.texture.renders.field.height, 9);
+  assert.equal(view.texture.renders.field.height, 3);
 });
 
 
 test('field runtime LOD changes render resolution while source raster and modal stay fixed', () => {
   const cases = [
-    { runtimeScore: 0, runtimeLodScale: Math.log1p(9), lod: 0, width: 12, height: 9 },
-    { runtimeScore: 3, runtimeLodScale: Math.log1p(9), lod: 1, width: 24, height: 18 },
-    { runtimeScore: 9, runtimeLodScale: Math.log1p(9), lod: 2, width: 40, height: 30 },
+    { runtimeScore: 0, runtimeLodScale: Math.log1p(9), lod: 0, width: 12, height: 3 },
+    { runtimeScore: 3, runtimeLodScale: Math.log1p(9), lod: 1, width: 24, height: 5 },
+    { runtimeScore: 9, runtimeLodScale: Math.log1p(9), lod: 2, width: 40, height: 7 },
   ];
 
   for (const expected of cases) {

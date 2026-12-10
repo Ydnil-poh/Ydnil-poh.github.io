@@ -1,6 +1,7 @@
 import { assertTextureRenderPayload, decodeTextureRenderPayload } from './textureRenderContract.mjs';
+import { textureLayoutProfile } from './texturePipeline.mjs';
 
-// Prototype: draws a texture payload as strokes instead of filled cells.
+// Draws a texture payload as strokes instead of filled cells.
 //
 // Each ink cell takes a direction from its same-tone neighbours:
 //   - a same-tone neighbour to the left or right -> horizontal (text lines,
@@ -30,8 +31,11 @@ export function classifyStrokeCells(cells, width, height) {
       const tone = at(x, y);
       if (!tone) continue;
       const same = (dx, dy) => at(x + dx, y + dy) === tone;
+      // a lighter cell beside a darker one on its row is that line's
+      // downsampled fringe, not a column of its own
+      const fringe = at(x - 1, y) > tone || at(x + 1, y) > tone;
       let kind = 'dot';
-      if (same(-1, 0) || same(1, 0)) kind = 'h';
+      if (same(-1, 0) || same(1, 0) || fringe) kind = 'h';
       else if (same(0, -1) || same(0, 1)) kind = 'v';
       else if (same(-1, -1) || same(1, -1) || same(-1, 1) || same(1, 1)) kind = 'd';
       kinds[y * width + x] = kind;
@@ -117,7 +121,8 @@ export function renderTextureStrokeSvg(payload, options = {}) {
   if (!payload) return '';
   const width = Math.max(1, Math.floor(payload.width));
   const height = Math.max(1, Math.floor(payload.height));
-  const opacity = options.opacity ?? 0.85;
+  // same role strengths the filled-cell renderer used
+  const opacity = options.opacity ?? (payload.role === 'field' ? 0.72 : 0.85);
   const color = payload.color;
   const parts = [];
 
@@ -127,5 +132,10 @@ export function renderTextureStrokeSvg(payload, options = {}) {
     if (g.dots) parts.push(`<path d="${g.dots}" fill="${color}"/>`);
   }
 
-  return `<svg class="${payload.className} archive-texture--stroke" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><g opacity="${opacity}">${parts.join('')}</g></svg>`;
+  // Field grids (12x3, 24x5, 40x7) do not keep the page's shape, and the
+  // tile CSS is scoped away from injected markup, so the box ratio comes
+  // from the source canvas every grid was pooled from.
+  const aspect = `${textureLayoutProfile.width} / ${textureLayoutProfile.height}`;
+
+  return `<svg class="${payload.className} archive-texture--stroke" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="aspect-ratio: ${aspect}" aria-hidden="true"><g opacity="${opacity}">${parts.join('')}</g></svg>`;
 }
