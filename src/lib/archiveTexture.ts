@@ -4,6 +4,7 @@ import {
   textureOpacityByValue,
 } from './archive/textureRenderContract.mjs';
 import { renderTextureStrokeSvg } from './archive/textureStrokes.mjs';
+import { remapTexturePayloadTones, textureLodPolicies } from './archive/texturePipeline.mjs';
 import type { TextureRenderPayload } from './archive/textureRenderContract.mjs';
 
 type TextureRenderRole = 'field' | 'modal';
@@ -108,9 +109,27 @@ export function renderTextureInverseSvg(payload: TextureRenderPayload | undefine
   return `<svg class="${payload.className} archive-texture--inverse" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${rects.join('')}</svg>`;
 }
 
+// One stroke renderer, one source raster; each surface picks the resolution
+// it can resolve. Field tiles (13-26px tall) use the pooled LOD grid, where
+// line count carries LOD. The thumbnail keeps the full raster — pooling would
+// break frames and rails it is large enough to show — and carries the
+// record's field LOD as its weight palette.
+const THUMB_WEIGHT_SCALE = 1.6;
+
+function renderTextureThumbSvg(renders: TextureRenderSet | undefined) {
+  if (!renders?.modal) return texturePlaceholder();
+  const policy = textureLodPolicies[renders.field?.lod ?? 0] ?? textureLodPolicies[0];
+  return renderTextureStrokeSvg(remapTexturePayloadTones({
+    ...renders.modal,
+    role: 'field',
+    className: 'archive-texture archive-texture--field archive-texture--thumb',
+  }, policy), { weightScale: THUMB_WEIGHT_SCALE });
+}
+
 export function renderTextureSet(renders: TextureRenderSet | undefined) {
   return {
     field: renders?.field ? renderTextureStrokeSvg(renders.field) : texturePlaceholder(),
     modal: renders?.modal ? renderTextureStrokeSvg(renders.modal) : texturePlaceholder(),
+    thumb: renderTextureThumbSvg(renders),
   };
 }

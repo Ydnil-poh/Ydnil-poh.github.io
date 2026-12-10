@@ -2,7 +2,9 @@
 // A plain, newest-first feed for people who just want to read — the Field
 // stays the canonical entry point, so this page is noindex and shares no
 // layout or global CSS with the desktop views. Each row borrows the record's
-// Field tile chip as its thumbnail, drawn with the same ink rules.
+// Field tile chip as its thumbnail, drawn with the same ink rules — at the
+// full texture raster, since the thumbnail is large enough to show frames
+// and rails, with the field LOD carried by the stroke weight palette.
 import manifest from '../../../public/archive-manifest.json';
 import { getPublicRecordsNewestFirst } from '../../lib/publicRecords.js';
 import { createArchiveIndexView } from '../../lib/archive/pageViewModel.mjs';
@@ -15,7 +17,7 @@ const chipBySlug = new Map(
   fieldRecords
     .filter((record) => record.texture?.renders?.field)
     .map((record) => [record.slug, {
-      svg: record.textureSvg.field,
+      svg: record.textureSvg.thumb,
       attention: attentionSourceFor(record.attentionSnapshot),
       score: record.score,
       tint: machineTint(record.attentionSnapshot, machineScale),

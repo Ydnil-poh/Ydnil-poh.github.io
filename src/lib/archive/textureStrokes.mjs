@@ -45,7 +45,8 @@ export function classifyStrokeCells(cells, width, height) {
   return kinds;
 }
 
-export function buildStrokePaths(payload) {
+export function buildStrokePaths(payload, weightScale = 1) {
+  const weightOf = (t) => Math.min(1, (strokeWeightByTone[t] ?? 0.5) * weightScale);
   assertTextureRenderPayload(payload);
   const width = Math.max(1, Math.floor(payload.width));
   const height = Math.max(1, Math.floor(payload.height));
@@ -101,7 +102,7 @@ export function buildStrokePaths(payload) {
         group(t).diagonal.push(`M${x + 0.5} ${y + 0.5}L${x + dx + 0.5} ${y + 1.5}`);
       }
       if (kind(x, y) === 'dot') {
-        const side = Math.sqrt(strokeWeightByTone[t] ?? 0.5);
+        const side = Math.sqrt(weightOf(t));
         const inset = (1 - side) / 2;
         group(t).dots.push(`M${round(x + inset)} ${round(y + inset)}h${round(side)}v${round(side)}h${round(-side)}z`);
       }
@@ -110,7 +111,7 @@ export function buildStrokePaths(payload) {
 
   return [...groups.entries()].sort(([a], [b]) => a - b).map(([t, g]) => ({
     tone: t,
-    weight: strokeWeightByTone[t] ?? 0.5,
+    weight: round(weightOf(t)),
     straight: g.straight.join(''),
     diagonal: g.diagonal.join(''),
     dots: g.dots.join(''),
@@ -126,7 +127,10 @@ export function renderTextureStrokeSvg(payload, options = {}) {
   const color = payload.color;
   const parts = [];
 
-  for (const g of buildStrokePaths(payload)) {
+  // weightScale: on surfaces where a cell is about a pixel (the 72x54
+  // thumbnail draws 48 rows in 54px) the default weights leave half of each
+  // row as paper and the texture washes out; scaling keeps the tone order.
+  for (const g of buildStrokePaths(payload, options.weightScale ?? 1)) {
     if (g.straight) parts.push(`<path d="${g.straight}" fill="none" stroke="${color}" stroke-width="${g.weight}" stroke-linecap="butt"/>`);
     if (g.diagonal) parts.push(`<path d="${g.diagonal}" fill="none" stroke="${color}" stroke-width="${round(g.weight / SQRT2)}" stroke-linecap="round"/>`);
     if (g.dots) parts.push(`<path d="${g.dots}" fill="${color}"/>`);
