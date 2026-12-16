@@ -10,6 +10,10 @@ on:
         description: 'Region reseed: lay every Region and tile out again from scratch (old cells stay as traces)'
         type: boolean
         default: false
+      indexnow_all:
+        description: 'IndexNow: send every record instead of only new or changed ones (one-off first submission)'
+        type: boolean
+        default: false
   schedule:
     - cron: '10 18 * * *'
 
@@ -51,6 +55,11 @@ jobs:
         run: npm run build
         env:
           ARCHIVE_REBUILD_MODE: sleep
+      # Runs before the deploy, while the live manifest is still the previous
+      # one, so it can tell which records are new or changed.
+      - name: Plan IndexNow ping
+        continue-on-error: true
+        run: node scripts/indexnow.mjs plan "$RUNNER_TEMP/indexnow-urls.json" ${{ github.event_name == 'workflow_dispatch' && inputs.indexnow_all && '--all' || '' }}
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
@@ -60,3 +69,7 @@ jobs:
           # The prebuild step rewrites public/archive-manifest.json, so the tree is
           # dirty at deploy time; --commit-dirty suppresses the wrangler warning.
           command: pages deploy dist --project-name=ydnil-poh --branch=main --commit-dirty=true
+      # Bing, Naver, Yandex and other IndexNow engines (not Google).
+      - name: Send IndexNow ping
+        continue-on-error: true
+        run: node scripts/indexnow.mjs send "$RUNNER_TEMP/indexnow-urls.json"
